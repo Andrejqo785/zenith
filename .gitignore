@@ -1,0 +1,12 @@
+# Local QA screenshots and Playwright working files
+.qa/
+
+# Wrangler / Cloudflare local state
+.wrangler/
+.dev.vars
+.env
+
+# Editor and OS noise
+.DS_Store
+Thumbs.db
+*.log

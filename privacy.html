@@ -1,0 +1,223 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Privacy — ZENITH</title>
+  <meta name="description" content="ZENITH keeps your progress on your device. No account, no analytics by default, no selling data. Read exactly what is stored, what ads may do, and how to delete it.">
+  <meta name="theme-color" content="#05060f">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://zenithic.app/privacy.html">
+  <meta property="og:type" content="article">
+  <meta property="og:site_name" content="ZENITH">
+  <meta property="og:title" content="ZENITH — Privacy">
+  <meta property="og:description" content="Local-first by design. No account, no analytics by default, no selling data.">
+  <meta property="og:url" content="https://zenithic.app/privacy.html">
+  <meta property="og:image" content="https://zenithic.app/assets/og-cover.jpg">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="preload" href="assets/fonts/sora-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/inter-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/style.css">
+  <link rel="stylesheet" href="css/pages.css">
+</head>
+<body class="doc-body">
+  <a class="skip-link" href="#doc-main">Skip to content</a>
+  <div class="doc-sky" aria-hidden="true"><div class="doc-stars"></div></div>
+  <div class="doc-grain" aria-hidden="true"></div>
+
+  <header class="doc-head">
+    <a class="doc-brand" href="./" aria-label="ZENITH — play">
+      <svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><circle cx="24" cy="24" r="21" stroke="currentColor" stroke-opacity=".22"/><path d="M24 6.5c1.1 8.6 4.9 12.4 13.5 13.5C28.9 21.1 25.1 24.9 24 33.5 22.9 24.9 19.1 21.1 10.5 20 19.1 18.9 22.9 15.1 24 6.5Z" fill="currentColor"/><circle cx="33" cy="35" r="2" fill="currentColor"/></svg>
+      <span>ZENITH</span>
+    </a>
+    <nav class="doc-nav" aria-label="Site">
+      <a href="./">Play</a>
+      <a href="guide.html">Flight manual</a>
+      <a href="privacy.html" aria-current="page">Privacy</a>
+      <a href="terms.html">Terms</a>
+    </nav>
+    <a class="btn btn-primary btn-sm doc-play" href="./">Open the sky</a>
+  </header>
+
+  <main id="doc-main" class="doc-wrap">
+    <section class="doc-hero">
+      <span class="doc-kicker"><i></i> Privacy, in plain language</span>
+      <h1>Your sky stays<br><span class="gradient-text">on your device.</span></h1>
+      <p class="doc-lede">No account. No cloud save. No analytics script in this build. ZENITH is designed to be a small, self-contained place — and this page explains exactly where the few pieces of data live.</p>
+      <div class="doc-meta">
+        <span>Last updated 10 December 2026</span><i></i>
+        <span>Applies to zenithic.app</span>
+      </div>
+    </section>
+
+    <div class="doc-layout">
+      <aside class="doc-toc" aria-label="On this page">
+        <span class="mini-label">On this page</span>
+        <a href="#short">The short version</a>
+        <a href="#stored">What is stored</a>
+        <a href="#hosting">Hosting &amp; logs</a>
+        <a href="#ads">Sponsor moments</a>
+        <a href="#purchases">Purchases</a>
+        <a href="#storage">Local storage &amp; PWA</a>
+        <a href="#sharing">Sharing</a>
+        <a href="#children">Children</a>
+        <a href="#rights">Your choices &amp; rights</a>
+        <a href="#changes">Changes</a>
+        <a href="#contact">Contact</a>
+        <p class="toc-note">You can erase everything from Settings → Save data → Start over, or by clearing this site’s data in your browser.</p>
+      </aside>
+
+      <article class="doc-content">
+        <section class="doc-section" id="short">
+          <div class="eyebrow-line"><span class="mini-label">The short version</span></div>
+          <h2>A game should not need your life story.</h2>
+          <div class="doc-card">
+            <ul class="doc-list">
+              <li><strong>No account and no sign-in.</strong> We do not ask for a name, email address, phone number or birthday.</li>
+              <li><strong>Progress is local.</strong> Your save lives in this browser’s local storage. It is not synced to a server by ZENITH.</li>
+              <li><strong>No analytics in this build.</strong> The game does not include Google Analytics, pixel trackers, fingerprinting libraries or session recorders.</li>
+              <li><strong>No selling of personal data.</strong> There is no data to sell: we do not receive your save, your results or your contact details.</li>
+              <li><strong>Ads are optional and gated by your choice.</strong> House sponsor moments load no third party. A configured ad network is only contacted after you choose “Allow sponsor moments”.</li>
+              <li><strong>Sharing is in your hands.</strong> Share cards are drawn locally. Nothing is uploaded unless you choose to send it through your own app.</li>
+            </ul>
+          </div>
+          <p>This page describes the build of ZENITH available at <a href="https://zenithic.app/">zenithic.app</a>. If the operator changes hosting, adds a network, or connects a payment provider, this policy will be updated before that change goes live.</p>
+        </section>
+
+        <section class="doc-section" id="stored">
+          <div class="eyebrow-line"><span class="mini-label">On this device</span></div>
+          <h2>What ZENITH saves.</h2>
+          <p>ZENITH stores a single save object in your browser’s <code>localStorage</code> under the key <strong>zenith.save.v1</strong>. It is used only to make the game continue where you left off. It contains:</p>
+          <ul class="doc-list doc-list--plain">
+            <li>Your chosen profile name (the default is “Skyfarer”).</li>
+            <li>Stardust, prisms, XP, level and equipped cosmetics.</li>
+            <li>Owned cosmetics (including premium unlocks), upgrade levels and achievements.</li>
+            <li>Local records, run history, daily attempts, streak and claimed milestone indexes.</li>
+            <li>Settings: volume, reduced motion, high contrast, hints, haptics and your ad consent choice.</li>
+            <li>Small flags such as whether you have seen the tutorial.</li>
+          </ul>
+          <p>There is no device identifier, advertising ID, precise location, contact list or health information in the save. The profile name is only displayed to you and is not transmitted anywhere by the game.</p>
+          <p>You can see and move this object using <strong>Settings → Save data</strong>. “Copy code” and “Download” create a portable text copy on your command. “Restore” replaces the local save with a code you provide. “Start over” deletes the local save and returns the game to its first state.</p>
+        </section>
+
+        <section class="doc-section" id="hosting">
+          <div class="eyebrow-line"><span class="mini-label">The server</span></div>
+          <h2>Hosting &amp; standard logs.</h2>
+          <p>ZENITH is a static website. The files are delivered by a hosting provider; there is no ZENITH application server receiving your gameplay. Like almost every website, the hosting provider may process standard technical request data to deliver pages and protect the service — for example an IP address, browser user agent, requested URL, referrer, and the time of the request.</p>
+          <p>That information is used for delivery, security and aggregate reliability, not to build a profile of you inside the game. The exact retention period is set by the hosting provider. ZENITH does not combine those logs with your local save, because it never receives the save.</p>
+          <p>If a content delivery network, DNS provider or font service is used, it may see the request needed to serve that resource. ZENITH’s fonts are self-hosted; the game does not call Google Fonts, a CDN for scripts, or a third-party audio service.</p>
+        </section>
+
+        <section class="doc-section" id="ads">
+          <div class="eyebrow-line"><span class="mini-label">Sponsor moments</span></div>
+          <h2>Ads are a choice, not a condition.</h2>
+          <p>This build is funded by optional house messages and, when checkout is connected, a few cosmetic-only premium purchases. A house message is part of ZENITH itself: it loads no external script, sets no advertising cookie, and does not send your data anywhere. You will never see one during play; they can appear at a result screen, and only if sponsor moments are allowed.</p>
+          <h3>If an advertising network is connected</h3>
+          <p>The operator may configure a third-party network such as Google AdSense. In that case:</p>
+          <ul class="doc-list">
+            <li>The network script is loaded <strong>only after you choose “Allow sponsor moments”</strong> in the consent card. Choosing “Essential only” prevents the script from loading.</li>
+            <li>The network may use cookies or local storage to measure ads and prevent fraud, and may process your IP address, approximate location derived from it, browser information and ad interactions.</li>
+            <li>Depending on your region and the network’s configuration, ads may be personalised or non-personalised. You can change your choice at any time in <strong>Settings → Privacy &amp; ads</strong>.</li>
+            <li>Google’s own information is available at <a href="https://policies.google.com/technologies/partner-sites" rel="noopener" target="_blank">policies.google.com/technologies/partner-sites</a> and <a href="https://policies.google.com/privacy" rel="noopener" target="_blank">policies.google.com/privacy</a>. The operator is responsible for the lawful configuration of any network it enables.</li>
+            <li>Rewarded house moments — for example the optional “double dust” at a result — are entirely voluntary. Declining never blocks the game, a revive or a reward you already earned.</li>
+          </ul>
+          <div class="doc-note">
+            <span class="doc-note-ico" aria-hidden="true">◈</span>
+            <p><strong>At the time of this build, no advertising network is configured.</strong> The default provider is the internal house message system. If that changes, this page and the in-game consent card will describe it before the network is used.</p>
+          </div>
+        </section>
+
+        <section class="doc-section" id="purchases">
+          <div class="eyebrow-line"><span class="mini-label">Premium cosmetics</span></div>
+          <h2>Payments stay with the payment provider.</h2>
+          <p>A few optional mythic cosmetics are sold for money. When checkout is enabled, pressing a buy button opens a hosted checkout from a third-party payment provider such as Stripe, Lemon Squeezy or Gumroad. ZENITH never sees or stores your card number, billing address or payment credentials.</p>
+          <p>After a completed purchase, the provider returns you to zenithic.app with the purchased item’s identifier. The game then unlocks that cosmetic in your local save. The provider may process your email address, payment details and transaction data under its own privacy policy; ZENITH receives only the confirmation needed to unlock the item and does not create an account or server-side profile.</p>
+          <p>If checkout is not connected, the store says so plainly and no payment page is opened. ZENITH itself never charges you.</p>
+        </section>
+
+        <section class="doc-section" id="storage">
+          <div class="eyebrow-line"><span class="mini-label">Browser storage</span></div>
+          <h2>Local storage, cookies &amp; the offline cache.</h2>
+          <p>ZENITH uses browser storage for three narrow purposes:</p>
+          <table class="doc-table">
+            <tbody>
+              <tr><th>Local storage</th><td><strong>zenith.save.v1</strong> holds your game progress and settings. It remains until you erase it or your browser clears site data.</td></tr>
+              <tr><th>Service worker cache</th><td>The game shell, scripts, styles, fonts and icons are cached so ZENITH can open offline and load quickly. The cache contains no personal information.</td></tr>
+              <tr><th>Cookies</th><td>ZENITH itself sets no cookies. A third-party ad network could set its own only if you allow sponsor moments and the operator has configured that network. A checkout provider may set cookies on its own hosted payment page, under its policy.</td></tr>
+            </tbody>
+          </table>
+          <p>Your consent choice is saved as part of the same local save, so you are not asked again on every visit. Clearing site data removes the save and the offline cache together.</p>
+        </section>
+
+        <section class="doc-section" id="sharing">
+          <div class="eyebrow-line"><span class="mini-label">Postcards</span></div>
+          <h2>Sharing stays on your side of the window.</h2>
+          <p>A share card is drawn in your browser with the Canvas API. When you press “Share”, the game hands the image to your device’s native share sheet; when you press “Save card”, it saves a PNG to your downloads. ZENITH does not upload the image or the caption to a ZENITH server. If you send it through another app, that app’s privacy policy applies.</p>
+          <p>Share cards show your height, score, mode, date and equipped cosmetic. They do not include your profile name, browser details or a tracking code. The URL printed on the card is simply <strong>zenithic.app</strong>.</p>
+        </section>
+
+        <section class="doc-section" id="children">
+          <div class="eyebrow-line"><span class="mini-label">Young players</span></div>
+          <h2>Made for everyone, aimed at no one in particular.</h2>
+          <p>ZENITH is a general-audience game. It does not require an account, does not offer chat, does not ask for personal details and does not knowingly collect personal information from children. If you are below the age at which you can consent to online services in your country, please play with a parent or guardian, especially if you choose to allow sponsor moments.</p>
+          <p>If a parent or guardian believes a child has sent personal information to ZENITH by email, contact us and we will delete that correspondence unless we are required to keep it for legal reasons.</p>
+        </section>
+
+        <section class="doc-section" id="rights">
+          <div class="eyebrow-line"><span class="mini-label">Control</span></div>
+          <h2>Your choices, and how to use them.</h2>
+          <p>Because ZENITH does not have an account or a server-side profile, most privacy rights are exercised directly in your browser:</p>
+          <ul class="doc-list">
+            <li><strong>Access and portability:</strong> Settings → Save data → Copy code or Download gives you the complete save in a readable export.</li>
+            <li><strong>Deletion:</strong> Settings → Save data → Start over erases the local save. Clearing site data in your browser also removes it and the offline cache.</li>
+            <li><strong>Ad choice:</strong> Settings → Privacy &amp; ads lets you change or withdraw consent at any time. Withdrawal takes effect immediately for future ad loading.</li>
+            <li><strong>Email correspondence:</strong> If you contact us, you may ask us to delete your message and address. We keep support email only as long as needed to resolve the request, unless the law requires otherwise.</li>
+          </ul>
+          <p>If you are in the European Economic Area, the United Kingdom, Switzerland or another region with data-protection rights, you may also have the right to object to or restrict certain processing, or to lodge a complaint with your local supervisory authority. Because we do not receive your local save, we cannot retrieve it for you; we can explain what it contains and how to delete it.</p>
+          <p>We do not sell or share personal information in the sense used by California privacy law. We do not have actual knowledge of selling the personal information of consumers under 16.</p>
+        </section>
+
+        <section class="doc-section" id="changes">
+          <div class="eyebrow-line"><span class="mini-label">Changes</span></div>
+          <h2>If this page changes.</h2>
+          <p>This policy may be updated when the game adds a feature that affects data — for example an optional account, a new ad network, or a payment provider. The “last updated” date at the top will change and the in-game notice will be updated where appropriate. Continuing to use ZENITH after a change means you accept the updated policy; where the law requires it, we will ask for fresh consent first.</p>
+        </section>
+
+        <section class="doc-section" id="contact">
+          <div class="eyebrow-line"><span class="mini-label">Contact</span></div>
+          <h2>Questions are welcome.</h2>
+          <p>Write to <a href="mailto:hello@zenithic.app">hello@zenithic.app</a>. Please include “Privacy” in the subject. Do not send a save code unless it is necessary to reproduce a problem: it contains your progress, though not your identity.</p>
+          <p>The ZENITH project is the operator of this site for the purposes described above. If a different legal entity operates the live deployment, that entity will be identified here before launch.</p>
+
+          <div class="doc-cta">
+            <div>
+              <h2>Back to the sky.</h2>
+              <p>Your save is local, your choice is yours, and the stars are waiting.</p>
+            </div>
+            <div class="doc-cta-actions">
+              <a class="btn btn-primary" href="./">Play ZENITH</a>
+              <a class="btn btn-ghost" href="guide.html">Read the manual</a>
+            </div>
+          </div>
+          <p class="doc-updated">Privacy policy last updated 10 December 2026 · Version 1.1 · Applies to zenithic.app and the ZENITH web app.</p>
+        </section>
+      </article>
+    </div>
+  </main>
+
+  <footer class="doc-foot">
+    <span class="foot-tag">ZENITH · zenithic.app</span>
+    <nav aria-label="Footer">
+      <a href="./">Play</a>
+      <a href="guide.html">Flight manual</a>
+      <a href="privacy.html">Privacy</a>
+      <a href="terms.html">Terms</a>
+    </nav>
+    <span>© <span id="doc-year">2026</span> ZENITH · Made of starlight</span>
+  </footer>
+  <script>document.getElementById('doc-year').textContent = new Date().getFullYear();</script>
+</body>
+</html>
