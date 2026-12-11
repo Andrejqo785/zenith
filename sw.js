@@ -3,7 +3,7 @@
    Bump CACHE_VERSION whenever the shell changes.
    ============================================================ */
 
-const CACHE_VERSION = 'zenith-1.1.0';
+const CACHE_VERSION = 'zenith-1.1.1';
 const SHELL = [
   './',
   './index.html',
