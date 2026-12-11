@@ -2,5 +2,13 @@
 .gitignore
 .assetsignore
 .qa
+.wrangler
+.dev.vars
+.env
+.env.*
+node_modules
 README.md
-wrangler.toml
+wrangler.jsonc
+*.log
+.DS_Store
+Thumbs.db

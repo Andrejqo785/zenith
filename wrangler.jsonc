@@ -1,0 +1,13 @@
+{
+  "name": "zenith",
+  "compatibility_date": "2026-12-11",
+  "assets": {
+    "directory": "./",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "single-page-application"
+  },
+  "routes": [
+    { "pattern": "zenithic.app", "custom_domain": true },
+    { "pattern": "www.zenithic.app", "custom_domain": true }
+  ]
+}

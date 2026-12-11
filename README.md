@@ -28,20 +28,26 @@ Potom otvor `http://localhost:3000` (podľa portu, ktorý server vypíše).
 
 ## Nasadenie na zenithic.app
 
-### Cloudflare Pages (odporúčané)
+### Cloudflare Workers (odporúčané)
 
-1. V Cloudflare dashboarde vytvor **Pages → Create a project** a pripoj GitHub repozitár.
-2. Framework preset: **None**. Build command nechaj prázdny. Output directory: `/` (koreň repozitára).
-3. Po prvom nasadení pridaj custom domain `zenithic.app` a `www` (ak ho používaš) v **Pages → Custom domains**.
-4. Cloudflare automaticky vydá HTTPS certifikát. PWA a service worker vyžadujú HTTPS.
-5. Pri ďalších pushoch do vetvy sa stránka nasadí automaticky.
+Repozitár obsahuje `wrangler.jsonc`, ktorý nasadzuje statické súbory ako Cloudflare Worker `zenith` a drží custom domény `zenithic.app` aj `www.zenithic.app`.
 
-Alternatíva cez CLI:
+1. Prihlás sa do Cloudflare:
 
-```powershell
-npx wrangler login
-npx wrangler pages deploy . --project-name zenith
-```
+   ```powershell
+   npx wrangler login
+   ```
+
+2. Nasaď aktuálny obsah repozitára:
+
+   ```powershell
+   npx wrangler deploy
+   ```
+
+3. Wrangler vytvorí alebo aktualizuje Worker a pripojí obe domény. HTTPS certifikát vydá Cloudflare automaticky; PWA a service worker vyžadujú HTTPS.
+4. Po každej zmene spusti `npx wrangler deploy` znova. Repozitár nie je napojený na automatický deploy z GitHubu.
+
+Súbor `.assetsignore` určuje, čo sa z koreňa do Workeru nenahrá (`.git`, `.qa`, `.wrangler`, `README.md`, `wrangler.jsonc` a podobne). Súbor `CNAME` je určený len pre alternatívny GitHub Pages hosting.
 
 ### Iné statické hostingy
 
