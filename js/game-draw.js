@@ -18,6 +18,7 @@ export const drawMethods = {
     }
     this._drawConstellationChain();
     this._drawObjects();
+    this._drawGhost();
     this._drawTether();
     this._drawParticles();
     this._drawPlayer();
@@ -38,6 +39,43 @@ export const drawMethods = {
     for (const h of this.hazards) this._drawHazard(h);
     for (const m of this.meteors) this._drawMeteor(m);
     for (const s of this.stars) this._drawStar(s);
+  },
+
+  _drawGhost() {
+    const path = this.ghost;
+    if (!path || !path.length || this.mode !== 'daily' || this.settings.ghost === false) return;
+    const t = this.elapsed;
+    if (t > path[path.length - 1][0]) return;
+    let i = 1;
+    while (i < path.length - 1 && path[i][0] < t) i++;
+    const a = path[i - 1];
+    const b = path[i];
+    const span = Math.max(0.001, b[0] - a[0]);
+    const k = clamp((t - a[0]) / span, 0, 1);
+    const x = a[1] + (b[1] - a[1]) * k;
+    const worldY = a[2] + (b[2] - a[2]) * k;
+    const y = this._screenY(worldY);
+    if (!this._visible(y, 70)) return;
+    const ctx = this.ctx;
+    ctx.save();
+    ctx.globalAlpha = 0.38;
+    ctx.strokeStyle = this.theme.accent2 || '#9da8ff';
+    ctx.fillStyle = this.theme.accent2 || '#9da8ff';
+    ctx.lineWidth = 1.2;
+    ctx.setLineDash([3, 5]);
+    ctx.beginPath();
+    ctx.arc(x, y, 12, 0, TAU);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.globalAlpha = 0.55;
+    ctx.translate(x, y);
+    starPath(ctx, 5, 0.46, 4, this.visualTime * 0.6);
+    ctx.fill();
+    ctx.globalAlpha = 0.5;
+    ctx.font = '600 8px "Inter", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('GHOST', 0, 26);
+    ctx.restore();
   },
 
   _visible(y, pad = 80) {

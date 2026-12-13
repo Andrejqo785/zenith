@@ -96,6 +96,10 @@ export class ZenithGame {
     this.trailColors = this.trail.colors?.length ? this.trail.colors : ['#ffe3a0', '#ff9d7a', '#fff3c4'];
     this.trailPoints = [];
     this.comet = config.comet || { shape: 'star', colors: ['#fff3c4', '#ffd27a'] };
+    this.ghost = Array.isArray(config.ghost) && config.ghost.length > 1 ? config.ghost : null;
+    this.ghostSamples = [];
+    this.ghostSampleTimer = 0;
+    this.challenge = config.challenge || null;
     this.seed = String(config.seed || Date.now());
     this.layoutRng = new RNG(this.seed);
     this.eventRng = new RNG(`${this.seed}-events`);
@@ -692,6 +696,15 @@ export class ZenithGame {
     this._checkCollisions();
     this._checkDeath();
     this._layerCheck();
+    this.ghostSampleTimer += dt;
+    if (this.mode === 'daily' && this.ghostSampleTimer >= 0.3 && this.ghostSamples.length < 140) {
+      this.ghostSampleTimer = 0;
+      this.ghostSamples.push([
+        Math.round(this.elapsed * 100) / 100,
+        Math.round(this.player.x * 10) / 10,
+        Math.round(this.player.y * 10) / 10,
+      ]);
+    }
     if (this.modifier?.meteors) {
       this.meteorTimer -= dt;
       if (this.meteorTimer <= 0) {
@@ -1022,6 +1035,8 @@ export class ZenithGame {
       canRevive: !quit && !zenEnd && this.mode !== 'zen' && !this.revived,
       revived: this.revived,
       layer: layerFor(height).name,
+      ghost: this.ghostSamples.length > 1 ? this.ghostSamples : null,
+      challenge: this.challenge?.id || null,
     };
     this.result = result;
     this.score = score;
@@ -1137,7 +1152,9 @@ export class ZenithGame {
   }
 
   _setHint(state) {
-    if (!this.settings?.hints) state = null;
+    // Hints belong to the guided first flight. Afterwards they stay silent
+    // unless the player turns Guided arcs back on in Settings.
+    if (!this.tutorial && !this.settings?.hints) state = null;
     if (this._hint === state) return;
     this._hint = state;
     this.hooks.onHint?.({ state });

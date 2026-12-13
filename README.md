@@ -1,156 +1,151 @@
 # ZENITH — Swing Between Stars
 
-Kompletná statická webová hra pre **zenithic.app**. Bez build kroku, bez frameworku, bez serverovej logiky. Stačí nahrať obsah priečinka na hosting.
+Komerčná browser hra pre **zenithic.app**. Čisté HTML, CSS a ES moduly, bez build kroku. Voliteľný backend beží ako Cloudflare Worker s D1: verejné rebríčky, denný ghost, challenge odkazy a serverovo overené Stripe nákupy. Hra zostáva plne hrateľná aj bez backendu a bez účtu.
 
 ## Čo hra obsahuje
 
 - **Free Climb** — nekonečný výstup, nový seed pri každom behu.
-- **Daily Ascent** — rovnaká obloha pre všetkých, 3 pokusy, denný modifier, streak a míľniky.
+- **Daily Ascent** — rovnaká obloha pre všetkých, 3 pokusy, denný modifier, streak a míľniky. Bez výhody z trvalých upgradov.
 - **Zen Drift** — bez hrozieb a bez pádu, polovičné odmeny.
-- 7 vylepšení, 21 kozmetických predmetov, 15 achievementov a úrovne s titulmi.
-- **Midnight Store** — kozmetika za stardust a prisms, ktoré sa získavajú hraním.
-- **Celestial Collection** — tri mythic kozmetické balíčky predávané za reálne peniaze, jednotlivo alebo v bundle. Nikdy neovplyvňujú fyziku, skóre ani odmeny.
-- Lokálne ukladanie, export/import save kódu, zdieľanie výsledkovej karty, PWA a offline shell.
-- Bez build nástrojov: čisté HTML, CSS a ES moduly.
+- 7 vylepšení, 31 kozmetických predmetov (11 trails, 10 comets, 10 skies), 15 achievementov a úrovne s titulmi.
+- **Midnight Store** — kozmetika za stardust a prisms, denný featured item s reálnou 15 % zľavou do polnoci.
+- **Progresia** — denné a týždenné misie, odmeny, tituly, kolekcie, profil, inventory a records.
+- **Community** — denné, týždenné a all-time boards, rivals/friends board, profil hráča, zdieľateľné výsledky, challenge odkazy a voliteľný denný ghost.
+- **Celestial Collection** — tri mythic kozmetiky a dva balíky za reálne peniaze. Iba vizuál; nikdy fyzika, skóre ani odmeny.
+- Lokálny save, export/import save kódu, zdieľanie výsledkovej karty, PWA a offline shell.
+- Prístupnosť: klávesnica, myš, touch, reduced motion, high contrast a oddelené hudba/SFX.
+
+## Architektúra
+
+```text
+index.html, guide.html, privacy.html, terms.html
+css/style.css, css/pages.css
+js/                     hra, UI, save, audio, cloud klient
+worker/index.js         Cloudflare Worker API
+worker/schema.sql       D1 schéma
+wrangler.jsonc          Worker, assets, D1 a routes
+sw.js                   offline shell
+```
+
+Backend je voliteľný. Ak `/api/*` nie je dostupné, hra sa správa ako offline: nič neodosiela, nič nepredstiera a lokálne skóre nezobrazuje ako globálne.
 
 ## Lokálne spustenie
 
-Kvôli ES modulom a service workeru je potrebný HTTP server, nie otváranie `index.html` cez `file://`.
+ES moduly a service worker potrebujú HTTP server, nie `file://`.
 
 ```powershell
-# v koreňovom priečinku projektu
-npx serve .
-# alebo
-python -m http.server 8080
+# Statický web (bez API)
+npx serve . -l 4200
+
+# Alebo plný lokálny stack: Worker + assets + lokálna D1
+npx wrangler dev --port 8787 --local
 ```
 
-Potom otvor `http://localhost:3000` (podľa portu, ktorý server vypíše).
+- Statický web: `http://127.0.0.1:4200/`
+- Plný stack: `http://127.0.0.1:8787/`
+- Debug API: pridaj `?debug` a použi `window.zenith`.
+
+Lokálna D1 sa vytvorí vo `.wrangler/`. Schému aplikuj pred testovaním API:
+
+```powershell
+npx wrangler d1 execute zenith-db --local  --file=worker/schema.sql
+npx wrangler d1 execute zenith-db --remote --file=worker/schema.sql
+```
 
 ## Nasadenie na zenithic.app
 
-### Cloudflare Workers (odporúčané)
+Repozitár nasadzuje Worker `zenith`, statické assety cez `ASSETS` binding a D1 `zenith-db` cez `DB` binding. `wrangler.jsonc` obsahuje custom domény `zenithic.app` a `www.zenithic.app`; `run_worker_first` posiela iba `/api/*` do Workera, zvyšok servírujú assety.
 
-Repozitár obsahuje `wrangler.jsonc`, ktorý nasadzuje statické súbory ako Cloudflare Worker `zenith` a drží custom domény `zenithic.app` aj `www.zenithic.app`.
-
-1. Prihlás sa do Cloudflare:
-
-   ```powershell
-   npx wrangler login
-   ```
-
-2. Nasaď aktuálny obsah repozitára:
-
-   ```powershell
-   npx wrangler deploy
-   ```
-
-3. Wrangler vytvorí alebo aktualizuje Worker a pripojí obe domény. HTTPS certifikát vydá Cloudflare automaticky; PWA a service worker vyžadujú HTTPS.
-4. Po každej zmene spusti `npx wrangler deploy` znova. Repozitár nie je napojený na automatický deploy z GitHubu.
-
-Súbor `.assetsignore` určuje, čo sa z koreňa do Workeru nenahrá (`.git`, `.qa`, `.wrangler`, `README.md`, `wrangler.jsonc` a podobne). Súbor `CNAME` je určený len pre alternatívny GitHub Pages hosting.
-
-### Iné statické hostingy
-
-1. Nahraj **celý obsah tohto priečinka** do static hostingu (Netlify, Vercel static, GitHub Pages alebo klasický webhosting).
-2. Nastav vlastnú doménu `zenithic.app`. Súbor `CNAME` je pripravený pre GitHub Pages; pri iných hostingoch ho môžeš ignorovať.
-3. Zapni HTTPS. PWA, service worker a zdieľanie vyžadujú zabezpečený kontext.
-4. Ak používaš GitHub Pages, `index.html` musí byť v koreni vetvy a v nastavení zapni „Enforce HTTPS“.
-
-### Čo sa nasadzuje
-
-```
-index.html              hlavná aplikácia
-guide.html              flight manual
-privacy.html            zásady ochrany súkromia
-terms.html              podmienky používania
-manifest.webmanifest    PWA manifest
-sw.js                   service worker / offline shell
-robots.txt, sitemap.xml, CNAME
-css/                    style.css, pages.css
-js/                     ES moduly hry
-assets/                 ikony, OG cover, self-hosted fonty + OFL licencie
+```powershell
+npx wrangler login
+npx wrangler deploy
 ```
 
-## Konfigurácia
+Po deployi over:
 
-Všetko dôležité je v `js/config.js`:
+```powershell
+curl.exe https://zenithic.app/api/health
+```
 
-- `SITE` — názov, doména, popis a verzia.
-- `CONFIG.dailyAttempts`, `CONFIG.dailyMinForStreak` — pravidlá dennej výzvy.
-- `CONFIG.ads` — predvolene `provider: 'house'` (vlastné sponsor messages, žiadne tracking).
-  - Pre AdSense vyplň `adsenseClient` a `adsenseSlot`, nastav `provider: 'adsense'`.
-  - `consentRequired: true` znamená, že reklamy sa zobrazia až po súhlase.
-  - `interstitialEvery: 0` — hra nikdy neprerušuje beh reklamou.
-  - `rewardedSeconds` — dĺžka dobrovoľnej odmenenej reklamy.
-- `CONFIG.premium` — ceny, balíčky a checkout odkazy pre platenú kozmetiku.
-  - `enabled` — globálny vypínač premium pokladne.
-  - `currency`, `symbol` — mena zobrazená v obchode.
-  - `products` — mapa SKU na checkout URL. Kým je hodnota prázdna, obchod zobrazí čestné upozornenie „Checkout is not connected“ a nič sa neúčtuje.
-  - `bundles` — definícia balíčkov vrátane `items`, `price` a `compareAt`.
-- `CONFIG.share.url` — adresa, ktorá sa kopíruje do zdieľania.
+Zdravá odpoveď má `ok: true`, `boards: true`, `ghosts: true`, `challenges: true`. Ak nie je nastavený Stripe, `checkout` musí byť `false` a `skus` prázdne — to je zámerné, nie chyba.
 
-### Ako pripojiť reálne platby
+### D1
 
-1. V Stripe Payment Links, Lemon Squeezy alebo Gumroad vytvor produkt pre každé SKU:
-   - `trail:prismatic`
-   - `comet:halo`
-   - `sky:celestia`
-   - `bundle:dawnlight`
-   - `bundle:celestial`
-2. Pri každom produkte nastav success URL na:
+```powershell
+npx wrangler d1 create zenith-db
+# database_id vlož do wrangler.jsonc
+npx wrangler d1 execute zenith-db --remote --file=worker/schema.sql
+```
 
-   ```
-   https://zenithic.app/?purchase=<sku>#store
-   ```
+Schéma obsahuje `players`, `scores`, `challenges`, `entitlements`, `checkout_sessions` a rate-limit tabuľku. Serverové hodnoty sa sanity-checkujú; nejde o kryptografický dôkaz odohrania, ale bráni to absurdným podvrhnutým výsledkom.
 
-   Napríklad pre Prismatic:
+### Stripe (voliteľné, ale pripravené)
 
-   ```
-   https://zenithic.app/?purchase=trail:prismatic#store
-   ```
+Checkout sa vytvára výhradne server-side a návrat sa overuje priamo cez Stripe API. Bez kľúča a cien sa nič neúčtuje a nič neodomyká.
 
-3. Vlož checkout URL do `CONFIG.premium.products` pod príslušné SKU.
-4. Otestuj nákup v testovacom režime providera, over že sa predmet odomkne a že sa nič neúčtuje pri prázdnych odkazoch.
+```powershell
+npx wrangler secret put STRIPE_SECRET_KEY
+npx wrangler secret put STRIPE_PRICE_PRISMATIC
+npx wrangler secret put STRIPE_PRICE_HALO
+npx wrangler secret put STRIPE_PRICE_CELESTIA
+npx wrangler secret put STRIPE_PRICE_DAWNLIGHT
+npx wrangler secret put STRIPE_PRICE_CELESTIAL
+```
 
-**Dôležité:** odomknutie po návrate z pokladne je lokálne a nie je serverovo overená entitlement. Pri statickej hre bez servera je to zámerný kompromis; kto má success URL, môže ju teoreticky zneužiť. Ak chceš silnejšiu ochranu, použi providera s licenčnými kľúčmi a overovaním na serveri. Ceny sú nastavené tak, aby tento kompromis neohrozil férovosť hry.
+Ceny vytvor v Stripe Dashboarde ako jednorazové `price_...` ID. SKU mapa:
 
-Po každej zmene CSS/JS/HTML zvýš `CACHE_VERSION` v `sw.js`, aby si používatelia stiahli novú verziu shellu.
+| SKU | Env premenná |
+| --- | --- |
+| `trail:prismatic` | `STRIPE_PRICE_PRISMATIC` |
+| `comet:halo` | `STRIPE_PRICE_HALO` |
+| `sky:celestia` | `STRIPE_PRICE_CELESTIA` |
+| `bundle:dawnlight` | `STRIPE_PRICE_DAWNLIGHT` |
+| `bundle:celestial` | `STRIPE_PRICE_CELESTIAL` |
 
-## Monetizácia a férovosť
+Tok: buy → `POST /api/checkout` → Stripe Checkout → návrat `?checkout=success&session_id=...` → `GET /api/checkout/verify` → overenie session a entitlement v D1 → unlock v save. Kto vráti iba podvrhnutý `?purchase=` alebo falošné `session_id`, nič nezíska.
 
-- Hra je plne hrateľná bez reklám a bez platieb.
-- Reklamy sú len house messages alebo dobrovoľné rewarded momenty; nikdy počas hry.
-- Stardust a prisms sa získavajú hraním, achievementmi a levelovými odmenami. Nedajú sa kúpiť za peniaze.
-- Premium kozmetika je čisto vizuálna. Neovplyvňuje fyziku, skóre, odmeny ani prístup k módom.
-- Žiadne loot boxy, žiadne náhodné platené predmety, žiadne časovače a žiadne pay-to-win.
-- Ak nie je checkout pripojený, obchod to jasne povie a nič sa neúčtuje.
+### Reklamy
 
-## Uloženie hry
+`CONFIG.ads` je predvolene `provider: 'house'`; house sponsor moments nenačítavajú tretiu stranu. Reálna reklamná sieť sa aktivuje iba po vyplnení `adsenseClient` a `adsenseSlot` a prepnutí `provider: 'adsense'`. Bez týchto ID sa AdSense nevolá. Reklamy nikdy neprerušujú hru a rewarded moment je dobrovoľný.
+
+## Save a identita
 
 - Kľúč: `zenith.save.v1` v `localStorage`.
-- Save sa dá exportovať ako `ZEN1...` kód alebo `.txt` súbor v Nastaveniach → Save data.
-- Import funguje vložením kódu aj výberom súboru.
-- Staré save súbory zo sezónnej verzie sú migrované: vlastnená kozmetika zostáva, sezónne polia sa odstraňujú.
+- Save sa exportuje ako `ZEN1...` kód alebo `.txt` v Settings → Save data.
+- Guest hra funguje bez účtu. Pri prvom odoslanom výsledku alebo nákupe sa vytvorí náhodný **Sky ID** a token; žiadny email ani heslo.
+- Premium entitlement je uložený v D1 a viazaný na Sky ID. V save je iba jeho cache. `Profile → Sync purchases` obnoví overené nákupy v tom istom prehliadači.
+- `Settings → Community → Erase` vymaže odoslané skóre a challengy z D1 a resetuje verejné meno. Zakúpené entitlementy zostávajú.
+- Zmazanie site data môže zmazať token; bez neho už nejde overiť vlastníctvo Sky ID.
 
 ## PWA a offline
 
-- Ikony: `assets/icon-192.png`, `icon-512.png`, maskable varianty.
-- `sw.js` cachuje shell a statické stránky. Navigácie skúša najprv zo siete, offline padá na cache.
-- Shortcupy v manifeste: `?play=free`, `?open=daily`, `?play=zen`.
-- Po nasadení over v Chrome DevTools → Application, že service worker je aktívny a manifest je bez chýb.
+- `sw.js` cachuje shell; navigácie skúšajú sieť a offline padajú na cache. `/api/*` sa nikdy necachuje.
+- Po každej zmene shellu zvýš `CACHE_VERSION` v `sw.js`.
+- Ikony a manifest: `assets/icon-192.png`, `icon-512.png`, maskable varianty, `manifest.webmanifest`.
+- Shortcupy: `?play=free`, `?open=daily`, `?play=zen`.
 
-## Rýchly post-deploy checklist
+## Monetizácia a férovosť
+
+- Hra je plne hrateľná bez platieb a bez reklám.
+- Žiadne loot boxy, pay-to-win, sezónny pass ani reklamy počas hry.
+- Stardust a prisms sa získavajú hraním; nedajú sa kúpiť za peniaze.
+- Premium kozmetika je čisto vizuálna.
+- Ak checkout nie je pripojený, obchod to jasne povie a nič sa neúčtuje.
+
+## Post-deploy checklist
 
 - [ ] `https://zenithic.app/` sa načíta bez chýb v konzole.
-- [ ] Funguje „Begin the ascent“, Daily Ascent aj Zen Drift na mobile.
-- [ ] Consent banner sa zobrazí pri prvom vstupe; „Essential only“ vypne reklamy.
-- [ ] Store zobrazí dust aj premium kozmetiku a pri prázdnych checkout odkazoch čestné upozornenie.
+- [ ] `/api/health` vráti `ok: true` a správne flagy.
+- [ ] Free Climb, Daily Ascent aj Zen Drift fungujú na mobile aj desktope.
+- [ ] Boards zobrazia reálne odoslané behy alebo čestný empty state.
+- [ ] Daily ghost sa načíta iba pri zapnutom community a ghost nastavení.
+- [ ] Challenge link otvorí preview a spustí rovnaký seed bez odoslania na board.
+- [ ] Store zobrazí reálnu dennú zľavu a pri nepripojenom Stripe čestné upozornenie.
 - [ ] `manifest.webmanifest`, ikony a `assets/og-cover.jpg` vrátia 200.
-- [ ] `robots.txt` a `sitemap.xml` sú dostupné.
 - [ ] Service worker je aktívny a hra sa načíta aj offline po prvom načítaní.
-- [ ] Odkazy v pätičke na Guide / Privacy / Terms fungujú a footer neobsahuje Contact.
+- [ ] Privacy, Terms a Guide nemajú staré season/consent texty.
 
 ## Licencie
 
 - Fonty Sora a Inter: SIL Open Font License, texty v `assets/fonts/`.
-- Kód a vizuály: vytvorené pre tento projekt; pred komerčným nasadením ich môžeš považovať za majetok projektu ZENITH.
+- Kód a vizuály: vytvorené pre tento projekt; pred komerčným nasadením ich považuj za majetok projektu ZENITH.

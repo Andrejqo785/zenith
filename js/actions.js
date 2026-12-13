@@ -8,16 +8,20 @@ import { CONFIG, SITE } from './config.js';
 import {
   UPGRADES, ACHIEVEMENTS, DAILY_MILESTONES,
   levelInfo, titleForLevel, levelUpReward, cosmeticByKey,
+  missionsFor, TITLES, titleUnlocked, activeTitle,
+  COLLECTIONS, collectionState,
 } from './data.js';
 import {
-  $, $$, fmt, compact, clamp, dateKey, yesterdayKey, dailyNumber,
+  $, $$, fmt, compact, clamp, dateKey, weekKey, yesterdayKey, dailyNumber,
   formatCountdown, msUntilMidnight, copyText, downloadBlob, vibrate,
 } from './util.js';
 import {
   dailyView, resultView, shareView, howtoView, settingsView, walletView,
-  confirmView, dailyModifierForDate, dailySeed, streakValue,
+  confirmView, dailyModifierForDate, dailySeed, streakValue, featuredCosmetic,
+  missionsView, ranksView, profileView, inventoryView, purchaseView, challengeView, rivalView,
 } from './views.js';
 import { drawShareCard } from './previews.js';
+import { cloud } from './cloud.js';
 
 const AUDIO_TONES = { gold: 'sparkles', prism: 'gem', mint: 'check', rose: 'alert' };
 
@@ -365,6 +369,41 @@ export const actionMethods = {
     return earned;
   },
 
+  trackMissions(result, today) {
+    const data = this.save.data;
+    const mode = result.mode;
+    const ready = [];
+    const bump = (kind, key) => {
+      const entry = data.missions?.[kind];
+      if (!entry) return;
+      const missions = missionsFor(kind, key);
+      for (const mission of missions) {
+        if (entry.claimed.includes(mission.id)) continue;
+        const before = Number(entry.progress[mission.id]) || 0;
+        if (before >= mission.target) continue;
+        let value = before;
+        switch (mission.metric) {
+          case 'runs': value += 1; break;
+          case 'height': value = Math.max(value, result.height || 0); break;
+          case 'catches': value += Math.max(0, result.catches || 0); break;
+          case 'perfects': value += Math.max(0, result.perfects || 0); break;
+          case 'constellations': value += Math.max(0, result.constellations || 0); break;
+          case 'daily': value += mode === 'daily' ? 1 : 0; break;
+          case 'zenSeconds': value += mode === 'zen' ? Math.max(0, result.duration || 0) : 0; break;
+          case 'dust': value += Math.max(0, Math.round(result.dust || 0)); break;
+          default: break;
+        }
+        entry.progress[mission.id] = value;
+        if (value >= mission.target && before < mission.target) {
+          ready.push({ kind, mission });
+        }
+      }
+    };
+    bump('daily', today);
+    bump('weekly', weekKey());
+    return ready;
+  },
+
   commitRun(result) {
     const data = this.save.data;
     const today = dateKey();
@@ -437,20 +476,66 @@ export const actionMethods = {
     data.history = data.history.slice(0, 40);
 
     const achievements = this.checkAchievements();
+    const missionsReady = this.trackMissions(result, today);
+    const challenge = this.activeChallenge
+      ? (() => {
+          const beatHeight = (result.height || 0) > (this.activeChallenge.height || 0);
+          const beatScore = (result.score || 0) > (this.activeChallenge.score || 0);
+          return {
+            name: this.activeChallenge.name,
+            height: this.activeChallenge.height,
+            score: this.activeChallenge.score,
+            beatHeight,
+            beatScore,
+            won: beatHeight || beatScore,
+          };
+        })()
+      : null;
     this.save.changed();
 
     if (levelUps.length) this.audio?.levelUp?.();
 
-    return {
+    const summary = {
       isBest,
       dustAward,
       prismAward,
       xpGain,
       levelUps,
       achievements,
+      missionsReady,
+      challenge,
       previousLevel,
       level: nextInfo.level,
+      cloudRank: null,
     };
+
+    if (challenge) {
+      this.toast(
+        challenge.won ? 'Challenge beaten' : 'Challenge kept',
+        challenge.won
+          ? `You passed ${challenge.name}'s ${fmt(challenge.height)} m.`
+          : `${challenge.name} reached ${fmt(challenge.height)} m. Your ${fmt(result.height)} m is still yours.`,
+        challenge.won ? 'mint' : 'gold',
+      );
+    }
+
+    // Never submit a run the server would reject as implausible: instant
+    // quits and sub-1.5s taps are not board material. They stay local.
+    if (mode !== 'zen' && meaningful && result.duration >= 1.5 && this.save.data.settings.community !== false && !challenge) {
+      cloud.submitRun(result, {
+        ghost: result.ghost,
+        title: activeTitle(data).id,
+        date: today,
+      }).then((response) => {
+        if (!response?.rank) return;
+        summary.cloudRank = response.rank;
+        if (this.modalName === 'result' && this.lastResult === result) {
+          this.showResults(result, summary);
+        }
+      }).catch(() => {});
+    }
+
+    return summary;
   },
 
   showResults(result, summary = this.runSummary || {}) {
@@ -458,7 +543,10 @@ export const actionMethods = {
     const canRevive = !!result.canRevive && !this.runCommitted;
     const dustAward = summary?.dustAward ?? result.dust ?? 0;
     const hasDust = Math.round(dustAward) > 0;
-    const canDouble = !canRevive && !this.doubled && hasDust && CONFIG.ads.enabled && this.adsAllowed();
+    // Offer the optional sponsor moment even before consent is chosen; the
+    // click explains the choice. Essential-only players never see it.
+    const canDouble = !canRevive && !this.doubled && hasDust && CONFIG.ads.enabled
+      && this.save.data.settings.consent !== 'essential';
     const opts = {
       result,
       isBest: !!summary?.isBest,
@@ -470,6 +558,9 @@ export const actionMethods = {
       xp: summary?.xpGain || 0,
       levelUps: summary?.levelUps || [],
       achievements: summary?.achievements || [],
+      missionsReady: summary?.missionsReady || [],
+      challenge: summary?.challenge || null,
+      cloudRank: summary?.cloudRank || null,
       dailyBest: result.mode === 'daily' ? this.save.data.daily.bestHeight : 0,
       dailyAttemptsLeft: Math.max(0, CONFIG.dailyAttempts - (this.save.data.daily.attempts || 0)),
       doubled: this.doubled,
@@ -502,6 +593,11 @@ export const actionMethods = {
   },
 
   retryRun() {
+    if (this.activeChallenge) {
+      const challenge = this.activeChallenge;
+      this.startRun('free', { seed: challenge.seed, challenge });
+      return;
+    }
     const mode = this.lastResult?.mode || 'free';
     const next = mode === 'daily' && (this.save.data.daily.attempts || 0) >= CONFIG.dailyAttempts ? 'free' : mode;
     this.startRun(next);
@@ -677,12 +773,15 @@ Object.assign(actionMethods, {
         return;
       }
       const currency = item.currency === 'prism' ? 'prisms' : 'dust';
+      const dailyFind = featuredCosmetic();
+      const onSale = dailyFind?.key === key && item.currency !== 'prism';
+      const price = onSale ? dailyFind.price : item.price;
       const balance = data.currencies[currency];
-      if (balance < item.price) {
-        this.toast('Not enough light yet', `${item.name} costs ${fmt(item.price)} ${currency}. You have ${fmt(balance)}.`, 'rose');
+      if (balance < price) {
+        this.toast('Not enough light yet', `${item.name} costs ${fmt(price)} ${currency}. You have ${fmt(balance)}.`, 'rose');
         return;
       }
-      data.currencies[currency] -= item.price;
+      data.currencies[currency] -= price;
       data.owned.push(key);
     }
 
@@ -691,7 +790,11 @@ Object.assign(actionMethods, {
     this.save.changed();
     this.audio?.pickup?.('prism');
     this.backdrop.setTheme(this.currentSky());
-    this.renderScreen('store');
+    if (this.modalName === 'inventory') {
+      this.openInventory(group);
+    } else if (this.screen === 'store') {
+      this.renderScreen('store');
+    }
     this.renderChrome();
     if (owned) this.toast(`${item.name} equipped`, group === 'sky' ? 'The horizon has changed.' : 'It will follow your next ascent.', 'gold');
     else this.toast(`${item.name} is yours`, group === 'sky' ? 'A new horizon, kept forever.' : 'Bought once, worn forever.', 'gold');
@@ -702,9 +805,13 @@ Object.assign(actionMethods, {
     const key = this.featuredKey;
     if (!key) return;
     const group = key.split(':')[0];
+    const changedGroup = this.storeGroup !== group;
     this.storeGroup = group;
     if (this.screen !== 'store') this.navigate('store');
-    else this.hardCloseModal();
+    else {
+      this.hardCloseModal();
+      if (changedGroup) this.renderScreen('store');
+    }
     requestAnimationFrame(() => {
       const card = document.querySelector(`[data-cos-key="${key}"]`);
       if (!card) return;
@@ -770,7 +877,15 @@ Object.assign(actionMethods, {
     data.owned.push(...fresh);
     const earned = this.checkAchievements();
     this.save.changed();
-    if (this.screen === 'store') this.renderScreen('store');
+    if (!opts.skipRender) {
+      if (this.screen === 'store') this.renderScreen('store');
+      if (this.modalName === 'purchase') this.openModal(purchaseView({
+        product,
+        sku,
+        ready: true,
+        reason: '',
+      }), { name: 'purchase', wide: true });
+    }
     if (!opts.silent) {
       this.audio?.levelUp?.();
       this.toast(
@@ -783,45 +898,61 @@ Object.assign(actionMethods, {
     return true;
   },
 
+  checkoutReady(sku) {
+    if (!CONFIG.premium?.enabled) return false;
+    if (!sku) return false;
+    return Boolean(this.cloudHealth?.ok && this.cloudHealth?.checkout && this.cloudHealth.skus?.includes(sku));
+  },
+
   premiumCheckout(el) {
     const sku = el?.dataset?.sku;
     const product = this.premiumProduct(sku);
     if (!product) return;
-    if (!CONFIG.premium?.enabled) {
-      this.toast('Premium checkout is closed', 'The collection is not on sale right now. Nothing was charged.', 'rose');
-      return;
-    }
-    const url = CONFIG.premium?.products?.[sku];
-    if (!url) {
-      this.toast('Checkout is almost ready', `${product.name} is not linked to a payment page yet. Nothing was charged.`, 'rose');
-      return;
-    }
-    const popup = window.open(url, '_blank');
-    if (!popup) {
-      window.location.href = url;
-      return;
-    }
-    try { popup.opener = null; } catch (_) {}
-    this.toast('Secure checkout opened', `${product.name} · finish in the new tab, then return to the store.`, 'gold');
+    const ready = this.checkoutReady(sku);
+    const reason = !CONFIG.premium?.enabled
+      ? 'Premium checkout is closed right now. Nothing can be charged.'
+      : !this.cloudHealth?.ok
+        ? 'The secure payment server is offline in this copy of ZENITH. Nothing can be charged.'
+        : !this.cloudHealth?.checkout
+          ? 'Secure checkout is not configured on this deployment yet. Nothing can be charged.'
+          : 'This item is not linked to a price on the payment server yet. Nothing can be charged.';
+    this.openModal(purchaseView({ product, sku, ready, reason }), { name: 'purchase', wide: true });
   },
 
-  handlePurchaseReturn() {
-    const param = CONFIG.premium?.successParam || 'purchase';
-    const params = new URLSearchParams(location.search);
-    const sku = params.get(param);
-    if (!sku) return false;
-    // Never unlock from a bare return link while the product has no real
-    // checkout page configured. This keeps a forged ?purchase= from acting
-    // as a free unlock before monetization is actually connected.
-    if (!CONFIG.premium?.enabled || !CONFIG.premium?.products?.[sku]) return false;
-    const granted = this.grantPremiumSku(sku);
-    params.delete(param);
-    const query = params.toString();
-    const hash = location.hash || '#store';
+  async purchaseConfirm(el) {
+    const sku = el?.dataset?.sku;
+    const product = this.premiumProduct(sku);
+    if (!product) return;
+    if (!this.checkoutReady(sku)) {
+      this.toast('Checkout is not connected', 'The payment server has no price configured for this piece. Nothing was charged.', 'rose');
+      return;
+    }
+    const button = el;
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Opening secure checkout…';
+    }
+    const result = await cloud.checkout(sku);
+    if (!result.ok || !result.url) {
+      if (button) {
+        button.disabled = false;
+        button.textContent = 'Try secure checkout again';
+      }
+      const offline = result.offline;
+      this.toast(
+        offline ? 'The payment server is offline' : 'Checkout could not open',
+        offline
+          ? 'Nothing was charged. Check your connection and try again.'
+          : 'Nothing was charged. The payment provider did not return a checkout page.',
+        'rose',
+      );
+      return;
+    }
     try {
-      history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${hash}`);
-    } catch (_) {}
-    return granted;
+      window.location.assign(result.url);
+    } catch (_) {
+      window.open(result.url, '_blank', 'noopener');
+    }
   },
 
   /* ================================================================== */
@@ -942,6 +1073,422 @@ Object.assign(actionMethods, {
         resolve(null);
       }
     });
+  },
+
+  /* ================================================================== */
+  /* missions                                                           */
+  /* ================================================================== */
+
+  missions(el) {
+    const kind = el?.dataset?.kind === 'weekly' ? 'weekly' : 'daily';
+    this.openMissions(kind);
+  },
+
+  openMissions(kind = 'daily') {
+    this.save.ensureToday();
+    this.missionKind = kind === 'weekly' ? 'weekly' : 'daily';
+    this.openModal(missionsView(this.save.data, { kind: this.missionKind }), { name: 'missions', wide: true });
+  },
+
+  missionsTab(el) {
+    const kind = el?.dataset?.kind === 'weekly' ? 'weekly' : 'daily';
+    this.openMissions(kind);
+  },
+
+  claimMission(el) {
+    const kind = el?.dataset?.kind === 'weekly' ? 'weekly' : 'daily';
+    const id = el?.dataset?.id;
+    const data = this.save.data;
+    const missions = missionsFor(kind, kind === 'weekly' ? weekKey() : dateKey());
+    const mission = missions.find((m) => m.id === id);
+    if (!mission) return;
+    const entry = data.missions[kind];
+    if (entry.claimed.includes(id)) return;
+    const value = Number(entry.progress[id]) || 0;
+    if (value < mission.target) {
+      this.toast('Not yet', `${mission.name} still needs a little more sky.`, 'rose');
+      return;
+    }
+    entry.claimed.push(id);
+    this.grantReward(mission.reward);
+    this.save.changed();
+    this.audio?.pickup?.(mission.reward.prisms ? 'prism' : 'dust');
+    this.toast(
+      `${mission.name} claimed`,
+      `${mission.reward.dust ? `${fmt(mission.reward.dust)} stardust` : ''}${mission.reward.prisms ? ` · ${mission.reward.prisms} prism` : ''}`,
+      mission.reward.prisms ? 'prism' : 'gold',
+    );
+    this.openMissions(kind);
+  },
+
+  claimAllMissions(el) {
+    const kind = el?.dataset?.kind === 'weekly' ? 'weekly' : 'daily';
+    const data = this.save.data;
+    const entry = data.missions[kind];
+    const missions = missionsFor(kind, kind === 'weekly' ? weekKey() : dateKey());
+    let count = 0;
+    for (const mission of missions) {
+      if (entry.claimed.includes(mission.id)) continue;
+      if ((Number(entry.progress[mission.id]) || 0) < mission.target) continue;
+      entry.claimed.push(mission.id);
+      this.grantReward(mission.reward);
+      count++;
+    }
+    if (!count) {
+      this.toast('Nothing ready yet', 'Keep climbing; the sky will meet you there.', 'rose');
+      return;
+    }
+    this.save.changed();
+    this.audio?.levelUp?.();
+    this.toast(`${count} mission${count === 1 ? '' : 's'} claimed`, 'The rewards are already in your purse.', 'gold');
+    this.openMissions(kind);
+  },
+
+  /* ================================================================== */
+  /* community boards                                                   */
+  /* ================================================================== */
+
+  openRanks(el) {
+    const board = el?.dataset?.board;
+    if (['daily', 'weekly', 'alltime'].includes(board)) this.ranks.board = board;
+    if (el?.dataset?.friends === 'true') this.ranks.friends = true;
+    if (el?.dataset?.friends === 'false') this.ranks.friends = false;
+    if (this.gameActive) this.leaveGame();
+    this.navigate('ranks');
+  },
+
+  refreshRanks() {
+    if (this.screen !== 'ranks') return;
+    const section = document.querySelector('[data-screen="ranks"]');
+    if (!section) return;
+    section.innerHTML = ranksView(this.save.data, this.ranks);
+  },
+
+  async loadRanks() {
+    if (this.screen !== 'ranks') return;
+    if (this.save.data.settings.community === false) {
+      this.ranks = {
+        ...this.ranks,
+        status: 'offline',
+        error: 'community_off',
+        entries: [],
+        me: null,
+      };
+      this.refreshRanks();
+      return;
+    }
+    const request = ++this._ranksRequest;
+    this.ranks = { ...this.ranks, status: 'loading', error: null };
+    this.refreshRanks();
+    const result = await cloud.leaderboards({
+      board: this.ranks.board,
+      friends: this.ranks.friends,
+      date: dateKey(),
+      limit: 50,
+    });
+    if (request !== this._ranksRequest || this.screen !== 'ranks') return;
+    if (result.ok) {
+      this.ranks = {
+        ...this.ranks,
+        status: 'ready',
+        entries: result.entries || [],
+        me: result.me || null,
+        date: result.date || dateKey(),
+        week: result.week || null,
+        error: null,
+      };
+    } else {
+      this.ranks = {
+        ...this.ranks,
+        status: 'offline',
+        entries: [],
+        me: null,
+        error: result.offline ? 'offline' : result.error || 'offline',
+      };
+    }
+    this.refreshRanks();
+  },
+
+  ranksTab(el) {
+    const board = el?.dataset?.board;
+    if (!['daily', 'weekly', 'alltime'].includes(board)) return;
+    this.ranks.board = board;
+    this.loadRanks();
+  },
+
+  ranksFriends() {
+    this.ranks.friends = !this.ranks.friends;
+    if (this.ranks.friends && !(this.save.data.friends || []).length) {
+      this.toast('No rivals yet', 'Add a friend’s Sky ID and their best runs will appear beside yours.', 'gold');
+    }
+    this.loadRanks();
+  },
+
+  ranksRefresh() {
+    this.loadRanks();
+  },
+
+  addRival() {
+    this.openModal(rivalView(this.save.data), { name: 'rival' });
+  },
+
+  async addRivalConfirm(el) {
+    const input = $('#rival-code');
+    const id = String(input?.value || '').trim().toLowerCase();
+    if (!/^[a-f0-9]{10}$/.test(id)) {
+      this.toast('That code is not a Sky ID', 'A Sky ID is exactly 10 letters or numbers.', 'rose');
+      return;
+    }
+    if (id === this.save.data.cloud?.id) {
+      this.toast('That is your own Sky ID', 'Add someone else’s code to see their runs.', 'rose');
+      return;
+    }
+    if (this.save.data.friends.includes(id)) {
+      this.toast('Already a rival', 'That Sky ID is already on your list.', 'rose');
+      return;
+    }
+    const button = el;
+    if (button) {
+      button.disabled = true;
+      button.textContent = 'Checking…';
+    }
+    const player = await cloud.lookupPlayer(id);
+    if (button) {
+      button.disabled = false;
+      button.textContent = 'Add';
+    }
+    if (!player) {
+      this.toast(
+        'Could not verify that Sky ID',
+        'The community server is offline or the code does not exist. Nothing was added.',
+        'rose',
+      );
+      return;
+    }
+    const result = cloud.addFriend(id);
+    if (!result.ok) {
+      this.toast('Could not add rival', 'That code could not be added to this save.', 'rose');
+      return;
+    }
+    this.toast('Rival added', `${player.name} will appear in the rivals board.`, 'mint');
+    this.openModal(rivalView(this.save.data), { name: 'rival' });
+    if (this.screen === 'ranks') this.loadRanks();
+  },
+
+  removeRival(el) {
+    const id = el?.dataset?.id;
+    if (!id) return;
+    if (cloud.removeFriend(id)) {
+      this.toast('Rival removed', 'Their runs will no longer appear beside yours.', 'mint');
+      this.openModal(rivalView(this.save.data), { name: 'rival' });
+      if (this.screen === 'ranks') this.loadRanks();
+    }
+  },
+
+  async copySkyCode() {
+    const id = this.save.data.cloud?.id;
+    if (!id) {
+      this.toast('No Sky ID yet', 'Your Sky ID is created with your first finished run.', 'rose');
+      return;
+    }
+    const ok = await copyText(id);
+    this.toast(ok ? 'Sky ID copied' : 'Could not copy', ok ? 'Share it only with people you want on your rivals list.' : `Your Sky ID is ${id}.`, ok ? 'mint' : 'rose');
+  },
+
+  /* ================================================================== */
+  /* profile, titles, collections, inventory                            */
+  /* ================================================================== */
+
+  profile() {
+    this.openModal(profileView(this.save.data), { name: 'profile', wide: true });
+  },
+
+  saveProfile() {
+    const input = $('#profile-name');
+    const name = String(input?.value || '').trim().replace(/\s+/g, ' ').slice(0, 18);
+    if (name.length < 2) {
+      this.toast('A name needs two characters', 'The sky likes to know who is climbing.', 'rose');
+      return;
+    }
+    const data = this.save.data;
+    data.profile.name = name;
+    this.save.changed();
+    if (data.cloud) cloud.updateIdentity(name, activeTitle(data).id).catch(() => {});
+    this.syncChrome();
+    this.openModal(profileView(data), { name: 'profile', wide: true });
+    this.toast('Name saved', `The boards will call you ${name}.`, 'mint');
+  },
+
+  selectTitle(el) {
+    const id = el?.dataset?.id;
+    const title = TITLES.find((t) => t.id === id);
+    if (!title) return;
+    if (!titleUnlocked(this.save.data, title)) {
+      this.toast('Title locked', title.desc, 'rose');
+      return;
+    }
+    this.save.data.profile.title = id;
+    this.save.changed();
+    if (this.save.data.cloud) {
+      cloud.updateIdentity(this.save.data.profile.name, id).catch(() => {});
+    }
+    this.openModal(profileView(this.save.data), { name: 'profile', wide: true });
+    this.toast('Title worn', `You are now ${title.name}.`, 'gold');
+  },
+
+  claimCollection(el) {
+    const id = el?.dataset?.id;
+    const collection = COLLECTIONS.find((c) => c.id === id);
+    if (!collection) return;
+    const state = collectionState(this.save.data, collection);
+    if (state.claimed) return;
+    if (!state.complete) {
+      this.toast('Not complete yet', `${collection.name} still needs ${state.total - state.owned} piece${state.total - state.owned === 1 ? '' : 's'}.`, 'rose');
+      return;
+    }
+    if (!this.save.data.collections.claimed.includes(id)) this.save.data.collections.claimed.push(id);
+    this.grantReward(collection.reward);
+    const earned = this.checkAchievements();
+    this.save.changed();
+    this.audio?.levelUp?.();
+    this.toast(`${collection.name} claimed`, 'The collection reward is in your purse.', 'gold');
+    for (const achievement of earned) this.toast(`Achievement · ${achievement.name}`, achievement.desc, 'mint');
+    this.openModal(profileView(this.save.data), { name: 'profile', wide: true });
+  },
+
+  inventory(el) {
+    const group = el?.dataset?.group;
+    if (['trail', 'comet', 'sky'].includes(group)) this.inventoryGroup = group;
+    this.openInventory(this.inventoryGroup);
+  },
+
+  openInventory(group = 'trail') {
+    this.inventoryGroup = ['trail', 'comet', 'sky'].includes(group) ? group : 'trail';
+    this.openModal(inventoryView(this.save.data, { group: this.inventoryGroup }), { name: 'inventory', wide: true });
+    requestAnimationFrame(() => this.previews.start());
+  },
+
+  inventoryTab(el) {
+    this.openInventory(el?.dataset?.group);
+  },
+
+  async syncPurchases() {
+    if (!this.save.data.cloud) {
+      this.toast('No Sky ID yet', 'Finish one run online, then purchases can sync.', 'rose');
+      return;
+    }
+    const result = await cloud.syncPurchases();
+    if (!result.ok) {
+      this.toast(
+        result.offline ? 'The payment server is offline' : 'Could not sync purchases',
+        result.offline ? 'Try again when you are back online. Nothing was changed.' : 'Nothing was changed. Use Profile - Sync purchases later.',
+        'rose',
+      );
+      return;
+    }
+    if (result.granted?.length) {
+      for (const sku of result.granted) this.grantPremiumSku(sku, { silent: true, skipRender: true });
+      this.save.changed();
+      this.syncChrome();
+      this.toast('Purchases synced', `${result.granted.length} verified purchase${result.granted.length === 1 ? '' : 's'} restored.`, 'mint');
+    } else {
+      this.toast('Everything is in sync', 'No unverified purchases were waiting on the payment server.', 'mint');
+    }
+  },
+
+  eraseCommunity() {
+    if (!this.save.data.cloud?.id) {
+      this.toast('No board history yet', 'Your Sky ID is created with your first submitted run.', 'rose');
+      return;
+    }
+    this.confirm({
+      kicker: 'Community data',
+      title: 'Erase your board history?',
+      body: `This removes every submitted score and challenge from the community server, and resets the public display name to <strong>Skyfarer</strong>. Verified premium purchases stay attached to your Sky ID. Your local save, friends list and cosmetics are untouched.`,
+      confirmLabel: 'Erase board history',
+      danger: true,
+      onConfirm: () => this.eraseCommunityConfirm(),
+    });
+  },
+
+  async eraseCommunityConfirm() {
+    const result = await cloud.eraseCommunity();
+    if (!result.ok) {
+      this.toast(
+        result.offline ? 'Community server is offline' : 'Could not erase board history',
+        result.offline
+          ? 'Nothing was changed. Try again when you are back online.'
+          : 'Nothing was changed. Try again in a moment.',
+        'rose',
+      );
+      return;
+    }
+    const data = this.save.data;
+    if (data.cloud) {
+      data.cloud.name = 'Skyfarer';
+      delete data.cloud.lastRank;
+    }
+    data.profile.name = 'Skyfarer';
+    this.dailyGhost = null;
+    this.ranks = { ...this.ranks, entries: [], me: null };
+    this.save.changed();
+    this.syncChrome();
+    this.toast('Board history erased', 'Scores and challenges are gone from the server. Premium purchases remain attached to your Sky ID.', 'mint');
+    if (this.screen === 'ranks') this.loadRanks();
+    this.settings();
+  },
+
+  /* ================================================================== */
+  /* challenges                                                         */
+  /* ================================================================== */
+
+  async createChallenge() {
+    if (!this.lastResult) {
+      this.toast('Nothing to challenge yet', 'Finish a run first.', 'rose');
+      return;
+    }
+    if (this.save.data.settings.community === false) {
+      this.toast('Community is off', 'Turn community boards back on in Settings to make challenge links.', 'rose');
+      return;
+    }
+    const challenge = await cloud.createChallenge(this.lastResult);
+    if (!challenge?.url) {
+      this.toast(
+        'Challenge server unavailable',
+        'Nothing was shared. Your run is still saved on this device.',
+        'rose',
+      );
+      return;
+    }
+    this.lastChallenge = challenge;
+    const copied = await copyText(challenge.url);
+    this.toast(
+      copied ? 'Challenge link copied' : 'Challenge link ready',
+      copied ? 'Send it to anyone. They will climb the exact same seed.' : challenge.url,
+      'gold',
+    );
+  },
+
+  async openChallenge(id) {
+    const challenge = await cloud.getChallenge(id);
+    if (!challenge) {
+      this.toast(
+        'Challenge could not be loaded',
+        'The link may have expired or the community server is offline.',
+        'rose',
+      );
+      return;
+    }
+    this.challengePreview = challenge;
+    this.openModal(challengeView(challenge), { name: 'challenge' });
+  },
+
+  startChallenge() {
+    const challenge = this.challengePreview;
+    if (!challenge) return;
+    this.hardCloseModal();
+    this.startRun('free', { seed: challenge.seed, challenge });
+    this.challengePreview = null;
   },
 
   /* ================================================================== */

@@ -4,14 +4,15 @@
    ============================================================ */
 
 import {
-  UPGRADES, ACHIEVEMENTS, TRAILS, COSMETIC_GROUPS,
+  UPGRADES, ACHIEVEMENTS, TRAILS, COMETS, SKIES, COSMETIC_GROUPS,
   COSMETICS_BY_KEY, DAILY_MODIFIERS, DAILY_MILESTONES, GUIDE_STEPS,
-  levelInfo, titleForLevel,
+  levelInfo, titleForLevel, missionsFor, TITLES, titleUnlocked, activeTitle,
+  COLLECTIONS, collectionState,
 } from './data.js';
 import { CONFIG } from './config.js';
 import {
   fmt, compact, icon, escapeHtml as esc, formatDate, formatDuration,
-  dateKey, yesterdayKey, clamp, RNG, dailyNumber,
+  dateKey, yesterdayKey, weekKey, clamp, RNG, dailyNumber,
 } from './util.js';
 
 export const ownedKey = (group, id) => `${group}:${id}`;
@@ -146,9 +147,13 @@ function historyRow(h) {
 export function labView(save, opts = {}) {
   const li = levelInfo(save.xp);
   const recent = (save.history || []).slice(0, 6);
+  const title = activeTitle(save);
   const nextTitle = li.level >= 75 ? null : titleForLevel(Math.min(75, li.level + 1));
   const totalUpgrades = UPGRADES.reduce((n, u) => n + (save.upgrades[u.id] || 0), 0);
   const maxUpgrades = UPGRADES.reduce((n, u) => n + u.max, 0);
+  const dailyMissions = missionsFor('daily', save.missions?.daily?.date || dateKey());
+  const weeklyMissions = missionsFor('weekly', save.missions?.weekly?.week || weekKey());
+  const missionReady = (kind, list) => list.filter((m) => (save.missions?.[kind]?.progress?.[m.id] || 0) >= m.target).length;
 
   return `
   <div class="page-head lab-head">
@@ -158,12 +163,33 @@ export function labView(save, opts = {}) {
       <p class="page-sub">Permanent attunements, earned light and the record of everywhere you have been.</p>
     </div>
     <div class="page-actions">
-      <span class="level-badge level-badge-lg">${icon('level')} Lv ${li.level} · ${esc(titleForLevel(li.level))}</span>
+      <button class="btn btn-ghost btn-sm" data-action="inventory">${icon('bag')} Inventory</button>
+      <button class="btn btn-primary btn-sm" data-action="profile">${icon('users')} Your profile</button>
+      <span class="level-badge level-badge-lg">${icon('level')} Lv ${li.level} · ${esc(title.name)}</span>
     </div>
   </div>
 
   <div class="lab-grid">
     <div class="lab-main">
+      <section class="section-block glass panel">
+        <div class="section-head">
+          <div><span class="mini-label">Missions</span><h2>Small reasons to return</h2></div>
+          <div class="section-note">${missionReady('daily', dailyMissions)} daily · ${missionReady('weekly', weeklyMissions)} weekly ready</div>
+        </div>
+        <div class="mission-teaser-grid">
+          <button class="mission-teaser" data-action="missions" data-kind="daily">
+            <span class="mission-teaser-icon">${icon('sun')}</span>
+            <div><strong>Daily missions</strong><span>${missionReady('daily', dailyMissions)} of ${dailyMissions.length} ready to claim</span></div>
+            ${icon('arrow-right')}
+          </button>
+          <button class="mission-teaser" data-action="missions" data-kind="weekly">
+            <span class="mission-teaser-icon">${icon('trophy')}</span>
+            <div><strong>Weekly missions</strong><span>${missionReady('weekly', weeklyMissions)} of ${weeklyMissions.length} ready to claim</span></div>
+            ${icon('arrow-right')}
+          </button>
+        </div>
+      </section>
+
       <section class="section-block glass panel">
         <div class="section-head">
           <div><span class="mini-label">Attunements</span><h2>Seven ways to climb</h2></div>
@@ -191,7 +217,7 @@ export function labView(save, opts = {}) {
           <div class="level-ring" style="--pct:${Math.round(li.pct * 100)}"><span>${li.level}</span><em>level</em></div>
           <div>
             <span class="mini-label">${esc(save.profile.name)}</span>
-            <h2 class="profile-title">${esc(titleForLevel(li.level))}</h2>
+            <h2 class="profile-title">${esc(title.name)}</h2>
             <p class="profile-sub">${nextTitle ? `Next: ${esc(nextTitle)}` : 'The highest light.'}</p>
           </div>
         </div>
@@ -207,6 +233,10 @@ export function labView(save, opts = {}) {
           <div><span>Perfect arcs</span><strong>${fmt(save.stats.totalPerfects)}</strong></div>
           <div><span>Constellations</span><strong>${fmt(save.stats.constellations)}</strong></div>
           <div><span>Prisms found</span><strong>${fmt(save.stats.prismsFound)}</strong></div>
+        </div>
+        <div class="profile-panel-actions">
+          <button class="btn btn-ghost btn-sm" data-action="profile">${icon('users')} Edit profile & titles</button>
+          <button class="btn btn-ghost btn-sm" data-action="open-ranks">${icon('trophy')} Boards</button>
         </div>
       </section>
 
@@ -231,19 +261,40 @@ export function labView(save, opts = {}) {
 /* Store                                                               */
 /* ------------------------------------------------------------------ */
 
-function cosmeticCard(item, group, save) {
+export function featuredCosmetic(key = dateKey()) {
+  const pool = [
+    ...TRAILS.filter((t) => t.price > 0 && t.currency !== 'prism' && t.source !== 'premium'),
+    ...COMETS.filter((c) => c.price > 0 && c.currency !== 'prism' && c.source !== 'premium'),
+    ...SKIES.filter((s) => s.price > 0 && s.currency !== 'prism' && s.source !== 'premium'),
+  ];
+  if (!pool.length) return null;
+  const rng = new RNG(`zenith-featured-${key}`);
+  const item = rng.pick(pool);
+  const group = TRAILS.includes(item) ? 'trail' : COMETS.includes(item) ? 'comet' : 'sky';
+  return {
+    item,
+    group,
+    key: `${group}:${item.id}`,
+    discount: 0.15,
+    price: Math.max(1, Math.round(item.price * 0.85)),
+  };
+}
+
+function cosmeticCard(item, group, save, dailyFind = null) {
   const key = ownedKey(group, item.id);
   const owned = isOwned(save, key);
   const equipped = save.equipped[group] === item.id;
   const currency = item.currency === 'prism' ? 'prism' : 'dust';
   const premium = Number(item.premiumPrice) > 0;
   const achievementOnly = item.source === 'achievement' && !owned;
+  const onSale = dailyFind?.key === key && !premium && !achievementOnly && !owned;
+  const price = onSale ? dailyFind.price : item.price;
   let actionLabel;
   if (equipped) actionLabel = `${icon('check')} Equipped`;
   else if (owned) actionLabel = 'Equip';
   else if (premium) actionLabel = `${icon('crown')} ${money(item.premiumPrice)}`;
   else if (achievementOnly) actionLabel = `${icon('lock')} Achievement`;
-  else actionLabel = `${currency === 'prism' ? icon('gem') : icon('dust')} ${fmt(item.price)}`;
+  else actionLabel = `${currency === 'prism' ? icon('gem') : icon('dust')} ${fmt(price)}`;
   const disabled = equipped || achievementOnly;
   const action = premium && !owned ? 'premium-checkout' : 'cosmetic';
   const dataAttr = premium && !owned ? `data-sku="${key}"` : `data-key="${key}"`;
@@ -254,10 +305,11 @@ function cosmeticCard(item, group, save) {
       ? `<span class="source-tag">${icon('lock')} Achievement</span>`
       : '';
   return `
-  <article class="cos-card ${equipped ? 'is-equipped' : ''} ${owned ? 'is-owned' : ''} ${premium ? 'is-premium' : ''} ${rarityClass(item.rarity)}" data-cos-key="${key}">
+  <article class="cos-card ${equipped ? 'is-equipped' : ''} ${owned ? 'is-owned' : ''} ${premium ? 'is-premium' : ''} ${onSale ? 'is-on-sale' : ''} ${rarityClass(item.rarity)}" data-cos-key="${key}">
     <div class="cos-art">
       <canvas class="cos-preview" data-cosprev="${key}" width="360" height="190" aria-hidden="true"></canvas>
       <span class="rarity-tag">${esc(item.rarity)}</span>
+      ${onSale ? `<span class="sale-tag">${icon('sun')} −15% today</span>` : ''}
       ${equipped ? `<span class="equipped-tag">${icon('check')} Worn</span>` : tag}
     </div>
     <div class="cos-copy">
@@ -299,17 +351,13 @@ export function storeView(save, opts = {}) {
   const meta = COSMETIC_GROUPS.find((g) => g.id === group) || COSMETIC_GROUPS[0];
   const items = meta.items;
   const featured = TRAILS.find((t) => t.id === 'aurora');
+  const dailyFind = featuredCosmetic();
   const bundles = CONFIG.premium?.bundles || [];
-  const productLinks = CONFIG.premium?.products || {};
-  const productKeys = Object.keys(productLinks);
-  const linked = productKeys.filter((key) => Boolean(productLinks[key])).length;
   const checkoutNote = !CONFIG.premium?.enabled
     ? 'Premium checkout is closed right now. Nothing can be charged.'
-    : linked === 0
-      ? 'Checkout is not connected yet. The buy buttons will explain — nothing can be charged.'
-      : linked < productKeys.length
-        ? 'Some pieces are not linked to checkout yet. A missing link never charges you.'
-        : '';
+    : opts.checkoutReady === false
+      ? 'Secure checkout is not connected on this deployment yet. The buy buttons will explain — nothing can be charged.'
+      : '';
   return `
   <div class="page-head">
     <div>
@@ -320,6 +368,7 @@ export function storeView(save, opts = {}) {
     <div class="page-actions store-balance">
       <span class="balance-chip">${icon('dust')}<b>${fmt(save.currencies.dust)}</b><em>stardust</em></span>
       <span class="balance-chip balance-prism">${icon('gem')}<b>${fmt(save.currencies.prisms)}</b><em>prisms</em></span>
+      <button class="btn btn-ghost btn-sm" data-action="inventory">${icon('bag')} Inventory</button>
     </div>
   </div>
 
@@ -330,8 +379,10 @@ export function storeView(save, opts = {}) {
     <p class="store-hint">${icon('info')} Purchase once, keep forever. Equip from any card.</p>
   </div>
 
+  ${dailyFind ? `<p class="daily-find">${icon('sun')} <span>Today’s find</span> <strong>${esc(dailyFind.item.name)}</strong> — ${icon('dust')} ${fmt(dailyFind.price)} <em>−15% until midnight</em> <button class="text-link" data-action="store-tab" data-group="${dailyFind.group}">View ${esc(dailyFind.group === 'trail' ? 'trails' : dailyFind.group === 'comet' ? 'comets' : 'skies')} ${icon('arrow-right')}</button></p>` : ''}
+
   <div class="cos-grid">
-    ${items.map((item) => cosmeticCard(item, group, save)).join('')}
+    ${items.map((item) => cosmeticCard(item, group, save, dailyFind)).join('')}
   </div>
 
   <section class="premium-block" aria-labelledby="premium-title">
@@ -347,7 +398,7 @@ export function storeView(save, opts = {}) {
     <div class="bundle-grid">
       ${bundles.map((bundle) => bundleCard(bundle, save)).join('')}
     </div>
-    <p class="fine-print premium-fine">Purchases are handled by our payment provider. Prices are one-time and shown in ${esc(CONFIG.premium?.currency || 'USD')}. A purchase unlocks on this browser and travels with your save code.</p>
+    <p class="fine-print premium-fine">Purchases are handled by our payment provider and verified with the provider before anything is unlocked. Prices are one-time and shown in ${esc(CONFIG.premium?.currency || 'USD')}. Purchases attach to your Sky ID and travel with your save code.</p>
   </section>
 
   <div class="store-lower">
@@ -486,6 +537,9 @@ export function resultView(o) {
     </div>
     ${o.levelUps?.length ? `<div class="result-levelups">${o.levelUps.map((l) => `<span>${icon('sparkles')} Level ${l.level} · ${esc(l.title)} ${rewardChips(l.reward)}</span>`).join('')}</div>` : ''}
     ${o.achievements?.length ? `<div class="result-achievements">${o.achievements.map((a) => `<span>${icon('sparkles')} Achievement · ${esc(a.name)} ${rewardChips(a.reward)}</span>`).join('')}</div>` : ''}
+    ${o.missionsReady?.length ? `<div class="result-missions">${o.missionsReady.map((entry) => `<span>${icon('gift')} ${esc(entry.mission.name)} · ${entry.kind === 'weekly' ? 'weekly' : 'daily'} mission ready <button class="text-link" data-action="missions" data-kind="${entry.kind}">Claim ${icon('arrow-right')}</button></span>`).join('')}</div>` : ''}
+    ${o.challenge ? `<div class="result-challenge ${o.challenge.won ? 'is-won' : ''}">${icon(o.challenge.won ? 'trophy' : 'compass')} <span>${o.challenge.won ? 'Challenge beaten' : 'Challenge attempted'} · ${esc(o.challenge.name)} reached <strong>${fmt(o.challenge.height)} m</strong>${o.challenge.won ? ' — you passed them.' : '.'}</span></div>` : ''}
+    ${o.cloudRank ? `<div class="result-rank">${icon('trophy')} <span>${o.cloudRank.daily ? `Daily board #${fmt(o.cloudRank.daily.rank)} of ${fmt(o.cloudRank.daily.total)}` : `Weekly board #${fmt(o.cloudRank.weekly?.rank || 0)} of ${fmt(o.cloudRank.weekly?.total || 0)}`}</span><button class="text-link" data-action="open-ranks" data-board="${o.cloudRank.daily ? 'daily' : 'weekly'}">See the boards ${icon('arrow-right')}</button></div>` : ''}
     ${o.dailyBest ? `<div class="result-daily">${icon('sun')} Daily best today: <strong>${fmt(o.dailyBest)} m</strong>${o.dailyAttemptsLeft === 0 ? ' · All three attempts used' : ''}<button class="text-link" data-action="daily">Claim daily milestones ${icon('arrow-right')}</button></div>` : ''}
     `}
 
@@ -500,6 +554,8 @@ export function resultView(o) {
         </div>
         <div class="result-secondary-row">
           <button class="btn btn-ghost btn-sm" data-action="share-result">${icon('share')} Share</button>
+          <button class="btn btn-ghost btn-sm" data-action="create-challenge">${icon('users')} Challenge a friend</button>
+          <button class="btn btn-ghost btn-sm" data-action="open-ranks" data-board="${r.mode === 'daily' ? 'daily' : 'weekly'}">${icon('trophy')} Boards</button>
           <button class="btn btn-ghost btn-sm" data-action="home">${icon('home')} Home</button>
           ${r.mode === 'daily' ? `<button class="btn btn-ghost btn-sm" data-action="daily">${icon('sun')} Daily</button>` : ''}
         </div>
@@ -606,7 +662,7 @@ export function settingsView(save) {
   <div class="modal-head">
     <span class="mini-label">Settings</span>
     <h2 id="modal-title">Make the sky yours.</h2>
-    <p>Everything is stored on this device. No account, no cloud, no noise unless you ask for it.</p>
+    <p>Your save stays on this device. With community boards on, finished runs are submitted to the shared boards; no account or email is needed.</p>
   </div>
 
   <section class="settings-group">
@@ -627,8 +683,23 @@ export function settingsView(save) {
     <div class="settings-title">${icon('eye')} Comfort</div>
     ${switchRow('reducedMotion', 'Gentle motion', 'Fewer particles, no screen shake.', save.settings.reducedMotion)}
     ${switchRow('highContrast', 'High contrast', 'Brighter edges and clearer text.', save.settings.highContrast)}
-    ${switchRow('hints', 'Guided arcs', 'Show the dotted trajectory and flight hints.', save.settings.hints !== false)}
+    ${switchRow('hints', 'Guided arcs', 'Show the dotted trajectory and flight hints. Off after the first flight.', save.settings.hints === true)}
     ${switchRow('haptics', 'Touch feedback', 'A small pulse when a star catches.', save.settings.haptics !== false)}
+  </section>
+
+  <section class="settings-group">
+    <div class="settings-title">${icon('users')} Community</div>
+    ${switchRow('community', 'Community boards', 'Submit finished runs to the shared daily, weekly and all-time boards.', save.settings.community !== false)}
+    ${switchRow('ghost', 'Daily ghost', 'Show the best verified daily run as a faint comet to chase.', save.settings.ghost !== false)}
+    <div class="setting-row">
+      <div><strong>Your Sky ID</strong><span>${save.cloud?.id ? esc(save.cloud.id) : 'Created with your first finished run.'}</span></div>
+      <button class="btn btn-quiet btn-xs" data-action="profile">${icon('users')} Profile</button>
+    </div>
+    <p class="fine-print">Community is optional. With it off, nothing is submitted. Runs are sanity-checked server-side, but because the game runs in your browser a board entry is a submitted result, not a cryptographic proof.</p>
+    ${save.cloud?.id ? `<div class="setting-row">
+      <div><strong>Board history</strong><span>Remove your submitted scores and challenges from the community server.</span></div>
+      <button class="btn btn-quiet btn-xs" data-action="erase-community">${icon('trash')} Erase</button>
+    </div>` : ''}
   </section>
 
   <section class="settings-group">
@@ -663,7 +734,7 @@ export function settingsView(save) {
   </section>
 
   <div class="settings-foot">
-    <span>ZENITH v1.1.0</span>
+    <span>ZENITH v1.2.0</span>
     <span>Made of starlight and vanilla JavaScript.</span>
     <a href="guide.html">Flight manual ${icon('external')}</a>
   </div>`;
@@ -749,4 +820,451 @@ export function houseAdView(kind = 'premium') {
   </div>
   <button class="btn btn-primary w-full" data-action="${ad.action}">${esc(ad.cta)} ${icon('arrow-right')}</button>
   <p class="fine-print">A house message for ZENITH. No tracking, no third party.</p>`;
+}
+
+/* ================================================================== */
+/* Missions                                                           */
+/* ================================================================== */
+
+function missionKey(save, kind) {
+  return kind === 'weekly'
+    ? save.missions?.weekly?.week || weekKey()
+    : save.missions?.daily?.date || dateKey();
+}
+
+export function missionProgress(save, kind, mission) {
+  return Math.max(0, Number(save.missions?.[kind]?.progress?.[mission.id]) || 0);
+}
+
+export function missionRow(save, kind, mission, compactMode = false) {
+  const value = missionProgress(save, kind, mission);
+  const claimed = save.missions?.[kind]?.claimed?.includes(mission.id) || false;
+  const ready = value >= mission.target;
+  const pct = clamp(value / mission.target, 0, 1) * 100;
+  const shownValue = mission.scale ? Math.floor(value / mission.scale) : Math.floor(Math.min(value, mission.target));
+  const shownTarget = mission.displayTarget;
+  const unit = mission.scale ? mission.unit : mission.unit;
+  return `
+  <li class="mission-row ${ready ? 'is-ready' : ''} ${claimed ? 'is-claimed' : ''} ${compactMode ? 'is-compact' : ''}">
+    <span class="mission-icon">${icon(mission.icon)}</span>
+    <div class="mission-copy">
+      <div class="mission-head">
+        <strong>${esc(mission.name)}</strong>
+        <span class="mission-count">${fmt(shownValue)} / ${fmt(shownTarget)} <em>${esc(unit)}</em></span>
+      </div>
+      <p>${esc(mission.desc.replace('{n}', fmt(shownTarget)))}</p>
+      <div class="mission-progress"><span style="width:${pct}%"></span></div>
+    </div>
+    <div class="mission-side">
+      ${rewardChips(mission.reward)}
+      <button class="btn ${ready && !claimed ? 'btn-primary' : 'btn-quiet'} btn-xs" data-action="claim-mission" data-kind="${kind}" data-id="${mission.id}" ${!ready || claimed ? 'disabled' : ''}>
+        ${claimed ? `${icon('check')} Claimed` : ready ? 'Claim' : `${Math.round(pct)}%`}
+      </button>
+    </div>
+  </li>`;
+}
+
+export function missionsView(save, opts = {}) {
+  const kind = opts.kind === 'weekly' ? 'weekly' : 'daily';
+  const key = missionKey(save, kind);
+  const missions = missionsFor(kind, key);
+  const ready = missions.filter((m) => missionProgress(save, kind, m) >= m.target && !save.missions?.[kind]?.claimed?.includes(m.id));
+  const claimed = save.missions?.[kind]?.claimed?.length || 0;
+  const resets = kind === 'daily'
+    ? `Resets at midnight · ${esc(formatDate(key))}`
+    : `Resets Monday · ${esc(key.replace('-W', ' · week '))}`;
+  return `
+  <div class="modal-head">
+    <span class="mini-label">Missions</span>
+    <h2 id="modal-title">Reasons to look up again.</h2>
+    <p>Three optional goals each day and each week. They reward play, never payment, and never expire mid-run.</p>
+  </div>
+  <div class="mission-toolbar">
+    <div class="segmented" role="tablist" aria-label="Mission period">
+      <button role="tab" aria-selected="${kind === 'daily'}" class="seg ${kind === 'daily' ? 'is-active' : ''}" data-action="missions-tab" data-kind="daily">${icon('sun')} Daily</button>
+      <button role="tab" aria-selected="${kind === 'weekly'}" class="seg ${kind === 'weekly' ? 'is-active' : ''}" data-action="missions-tab" data-kind="weekly">${icon('trophy')} Weekly</button>
+    </div>
+    <span class="mission-reset">${icon('clock')} ${resets}</span>
+  </div>
+  <div class="mission-summary">
+    <div><span>Ready to claim</span><strong>${ready.length} / ${missions.length}</strong></div>
+    <div><span>Claimed</span><strong>${claimed} / ${missions.length}</strong></div>
+    <div><span>Reward for all three</span><strong>${kind === 'weekly' ? '900 dust · 3 prisms' : '180 dust'}</strong></div>
+  </div>
+  <ul class="mission-list">
+    ${missions.map((m) => missionRow(save, kind, m)).join('')}
+  </ul>
+  <div class="modal-foot-actions">
+    ${ready.length ? `<button class="btn btn-primary" data-action="claim-all-missions" data-kind="${kind}">${icon('gift')} Claim all ready</button>` : ''}
+    <button class="btn btn-ghost" data-action="open-ranks">${icon('trophy')} See the boards</button>
+  </div>
+  <p class="fine-print">Mission progress is part of your local save. Claims add stardust and prisms; nothing here can be bought.</p>`;
+}
+
+/* ================================================================== */
+/* Community boards                                                    */
+/* ================================================================== */
+
+function rankModeLabel(mode) {
+  return mode === 'daily' ? 'Daily' : mode === 'zen' ? 'Zen' : 'Free';
+}
+
+function titleName(id) {
+  return TITLES.find((title) => title.id === id)?.name || TITLES.find((title) => title.name === id)?.name || 'Drifter';
+}
+
+function rankRow(entry, save, meId) {
+  const isMe = entry.id && entry.id === meId;
+  const medal = entry.rank === 1 ? 'rank-first' : entry.rank === 2 ? 'rank-second' : entry.rank === 3 ? 'rank-third' : '';
+  return `
+  <li class="rank-row ${isMe ? 'is-me' : ''} ${medal}">
+    <span class="rank-num">${entry.rank <= 3 ? icon('trophy') : `#${entry.rank}`}</span>
+    <div class="rank-who">
+      <strong>${esc(entry.name)}${isMe ? ' <em class="you-tag">you</em>' : ''}</strong>
+      <span>${esc(titleName(entry.title))} · ${rankModeLabel(entry.mode)}</span>
+    </div>
+    <span class="rank-height">${fmt(entry.height)} <em>m</em></span>
+    <span class="rank-score">${fmt(entry.score)}</span>
+  </li>`;
+}
+
+function localRecords(save) {
+  const rows = ['free', 'daily', 'zen'].map((mode) => {
+    const record = save.records[mode] || { score: 0, height: 0 };
+    return `<li><span>${mode === 'free' ? 'Free Climb' : mode === 'daily' ? 'Daily Ascent' : 'Zen Drift'}</span><strong>${fmt(record.height)} m</strong><em>${fmt(record.score)} score</em></li>`;
+  }).join('');
+  return `<ul class="local-record-list">${rows}</ul>`;
+}
+
+export function ranksView(save, opts = {}) {
+  const board = ['daily', 'weekly', 'alltime'].includes(opts.board) ? opts.board : 'daily';
+  const friends = !!opts.friends;
+  const status = opts.status || 'loading';
+  const entries = opts.entries || [];
+  const me = opts.me || null;
+  const mine = save.cloud?.id;
+  const date = opts.date || dateKey();
+  const labels = {
+    daily: `Today · ${formatDate(date)}`,
+    weekly: `This week · ${esc(opts.week || weekKey())}`,
+    alltime: 'Every ascent, all time',
+  };
+  const boardCopy = friends
+    ? 'Only you and the rivals you have added. Nothing is shared with them automatically.'
+    : board === 'daily'
+      ? 'The same seeded sky for everyone. One best run per player per day.'
+      : board === 'weekly'
+        ? 'Your best run this week, across Free Climb and Daily Ascent.'
+        : 'Your best run ever, across Free Climb and Daily Ascent.';
+  return `
+  <div class="page-head ranks-head">
+    <div>
+      <span class="mini-label">Community boards</span>
+      <h1 class="page-title">The sky keeps <span class="gradient-text">score.</span></h1>
+      <p class="page-sub">Real submitted runs on a shared board. Daily runs use one identical seed; the server sanity-checks every score. Local-only scores are never shown as global.</p>
+    </div>
+    <div class="page-actions">
+      <button class="btn btn-ghost btn-sm" data-action="add-rival">${icon('users')} Add rival</button>
+      <button class="btn btn-primary btn-sm" data-action="quickplay">${icon('play')} Climb</button>
+    </div>
+  </div>
+
+  <div class="ranks-toolbar">
+    <div class="segmented" role="tablist" aria-label="Board period">
+      <button role="tab" aria-selected="${board === 'daily'}" class="seg ${board === 'daily' ? 'is-active' : ''}" data-action="ranks-tab" data-board="daily">Today</button>
+      <button role="tab" aria-selected="${board === 'weekly'}" class="seg ${board === 'weekly' ? 'is-active' : ''}" data-action="ranks-tab" data-board="weekly">This week</button>
+      <button role="tab" aria-selected="${board === 'alltime'}" class="seg ${board === 'alltime' ? 'is-active' : ''}" data-action="ranks-tab" data-board="alltime">All time</button>
+    </div>
+    <button class="btn ${friends ? 'btn-primary' : 'btn-ghost'} btn-sm ranks-friends-btn" data-action="ranks-friends" aria-pressed="${friends}">${icon('users')} Rivals only</button>
+    <span class="ranks-board-label">${icon('compass')} ${labels[board]}</span>
+  </div>
+
+  <div class="ranks-layout">
+    <section class="panel glass ranks-panel" aria-live="polite">
+      <div class="ranks-panel-head">
+        <div><span class="mini-label">${friends ? 'Rivals' : 'Global'}</span><h2>${esc(board === 'daily' ? 'Today’s ascent' : board === 'weekly' ? 'This week’s light' : 'The highest lights')}</h2><p>${boardCopy}</p></div>
+        <span class="status-pill ${status === 'offline' ? 'status-warm' : status === 'loading' ? 'status-neutral' : ''}">${status === 'ready' ? 'Live' : status === 'offline' ? 'Offline' : 'Loading'}</span>
+      </div>
+      ${status === 'loading' ? `
+        <ul class="rank-list rank-skeleton">${Array.from({ length: 6 }).map((_, i) => `<li class="rank-row"><span class="rank-num">#${i + 1}</span><div class="rank-who"><strong></strong><span></span></div><span class="rank-height"></span><span class="rank-score"></span></li>`).join('')}</ul>
+      ` : status === 'offline' ? `
+        <div class="ranks-offline">
+          <span class="offline-icon">${icon('wave')}</span>
+          <h3>${opts.error === 'community_off' ? 'Community boards are off.' : 'Community boards are offline.'}</h3>
+          <p>${opts.error === 'community_off'
+            ? 'You chose to keep community features off. Nothing is being uploaded, and no local score is shown as a global one.'
+            : 'This copy of ZENITH cannot reach its community server, so it is not showing a global board. Nothing local is being dressed up as global.'}</p>
+          <p class="fine-print">Your own records on this device are below.${opts.error === 'community_off' ? ' You can turn community back on in Settings → Privacy & ads.' : ' On zenithic.app the live board is connected.'}</p>
+          ${localRecords(save)}
+          <button class="btn btn-ghost btn-sm" data-action="${opts.error === 'community_off' ? 'settings' : 'ranks-refresh'}">${icon(opts.error === 'community_off' ? 'settings' : 'refresh')} ${opts.error === 'community_off' ? 'Open settings' : 'Try again'}</button>
+        </div>
+      ` : entries.length ? `
+        <ul class="rank-list">${entries.map((entry) => rankRow(entry, save, mine)).join('')}</ul>
+      ` : `
+        <div class="ranks-empty">
+          <span>${icon(friends ? 'users' : 'trophy')}</span>
+          <h3>${friends ? 'No rivals yet.' : 'No runs on this board yet.'}</h3>
+          <p>${friends ? 'Add a friend’s Sky ID and their best runs will appear here beside yours.' : 'Be the first light on this board. Any finished run enters automatically.'}</p>
+          <button class="btn btn-primary btn-sm" data-action="${friends ? 'add-rival' : 'quickplay'}">${friends ? `${icon('plus')} Add a rival` : `${icon('play')} Climb first`}</button>
+        </div>
+      `}
+      <p class="ranks-note">${icon('shield')} Runs are sanity-checked server-side. Because the game runs in your browser, a board entry is a submitted result, not a cryptographic proof of play. Daily boards use the same seed for everyone.</p>
+    </section>
+
+    <aside class="ranks-side">
+      <section class="panel glass ranks-me">
+        <span class="mini-label">Your standing</span>
+        ${me
+          ? `<div class="ranks-me-rank">#${fmt(me.rank)}</div><p>of ${fmt(me.total)} on this board</p><div class="ranks-me-stats"><span>${fmt(me.height)} m</span><span>${fmt(me.score)} score</span></div>`
+          : `<div class="ranks-me-empty">${icon('star')}<p>${save.cloud?.id ? 'No run on this board yet. Finish one to enter.' : 'Your Sky ID is created with your first finished run.'}</p></div>`}
+        <button class="btn btn-ghost btn-sm w-full" data-action="profile">${icon('users')} Profile & Sky ID</button>
+      </section>
+
+      <section class="panel glass ranks-id">
+        <span class="mini-label">Your Sky ID</span>
+        <p class="sky-id-value">${save.cloud?.id ? esc(save.cloud.id) : 'Not created yet'}</p>
+        ${save.cloud?.id ? `<button class="btn btn-ghost btn-sm w-full" data-action="copy-sky-code">${icon('copy')} Copy Sky ID</button>` : `<p class="fine-print">It is a random code, not an email address. Share it only with people you want on your rivals list.</p>`}
+        <p class="fine-print">Rivals: ${(save.friends || []).length} · stored on this device · no notifications.</p>
+        <button class="btn btn-quiet btn-sm w-full" data-action="add-rival">${icon('plus')} Add a rival</button>
+      </section>
+
+      <section class="panel glass ranks-fair">
+        <span class="mini-label">Fair play</span>
+        <ul class="info-list">
+          <li>${icon('sun')}<div><strong>One shared daily sky</strong><span>Everyone climbs the same seed and weather.</span></div></li>
+          <li>${icon('shield')}<div><strong>No paid scores</strong><span>Cosmetics never change physics or score.</span></div></li>
+          <li>${icon('eye')}<div><strong>Optional</strong><span>Turn community boards off in Settings → Privacy & ads.</span></div></li>
+        </ul>
+      </section>
+    </aside>
+  </div>`;
+}
+
+export function rivalView(save) {
+  const friends = save.friends || [];
+  return `
+  <div class="modal-head">
+    <span class="mini-label">Rivals</span>
+    <h2 id="modal-title">Add a little company.</h2>
+    <p>Ask a friend for their Sky ID — a short code shown in their profile. The community server checks that the ID exists before it is added.</p>
+  </div>
+  <div class="rival-add">
+    <label class="mini-label" for="rival-code">Friend’s Sky ID</label>
+    <div class="rival-add-row">
+      <input id="rival-code" type="text" inputmode="text" autocomplete="off" spellcheck="false" maxlength="10" placeholder="e.g. 4f2a91c0de">
+      <button class="btn btn-primary" data-action="add-rival-confirm">${icon('plus')} Add</button>
+    </div>
+    <p class="fine-print">Ten letters or numbers. The rivals list stays on this device. Adding a rival does not notify them or share your runs with them.</p>
+  </div>
+  <div class="rival-list-block">
+    <div class="section-head"><div><span class="mini-label">Your rivals</span><h3>${friends.length} added</h3></div></div>
+    ${friends.length
+      ? `<ul class="rival-list">${friends.map((id) => `<li><span class="rival-id">${esc(id)}</span><button class="icon-btn" data-action="remove-rival" data-id="${esc(id)}" aria-label="Remove rival ${esc(id)}">${icon('close')}</button></li>`).join('')}</ul>`
+      : '<p class="empty-note">No rivals yet. The sky is wide; add someone.</p>'}
+  </div>
+  <div class="modal-foot-actions">
+    <button class="btn btn-ghost" data-action="open-ranks">${icon('trophy')} Back to the boards</button>
+  </div>`;
+}
+
+/* ================================================================== */
+/* Profile, titles, collections, inventory                            */
+/* ================================================================== */
+
+export function profileView(save, opts = {}) {
+  const li = levelInfo(save.xp);
+  const title = activeTitle(save);
+  const cloud = save.cloud;
+  const inventoryCount = (save.owned || []).length;
+  const collectionCards = COLLECTIONS.map((collection) => {
+    const state = collectionState(save, collection);
+    const pct = state.total ? Math.round((state.owned / state.total) * 100) : 0;
+    return `
+    <article class="collection-card ${state.complete ? 'is-complete' : ''}">
+      <div class="collection-head"><span class="collection-icon">${icon(collection.group === 'trail' ? 'sparkles' : collection.group === 'comet' ? 'meteor' : 'eclipse')}</span><div><strong>${esc(collection.name)}</strong><span>${state.owned} / ${state.total} owned</span></div><em>${pct}%</em></div>
+      <p>${esc(collection.desc)}</p>
+      <div class="collection-progress"><span style="width:${pct}%"></span></div>
+      <div class="collection-foot">
+        ${rewardChips(collection.reward)}
+        ${state.claimed
+          ? `<span class="collection-done">${icon('check')} Claimed</span>`
+          : state.complete
+            ? `<button class="btn btn-primary btn-xs" data-action="claim-collection" data-id="${collection.id}">${icon('gift')} Claim</button>`
+            : `<span class="fine-print">${state.total - state.owned} to find</span>`}
+      </div>
+    </article>`;
+  }).join('');
+  const titleCards = TITLES.map((t) => {
+    const unlocked = titleUnlocked(save, t);
+    const active = title.id === t.id;
+    return `<button class="title-chip ${active ? 'is-active' : ''} ${unlocked ? 'is-unlocked' : 'is-locked'}" data-action="select-title" data-id="${t.id}" ${unlocked ? '' : 'disabled'} aria-pressed="${active}">
+      <strong>${esc(t.name)}</strong>
+      <span>${unlocked ? (active ? 'Wearing' : 'Wear') : esc(t.desc)}</span>
+    </button>`;
+  }).join('');
+  return `
+  <div class="modal-head profile-modal-head">
+    <span class="mini-label">Your profile</span>
+    <h2 id="modal-title">${esc(save.profile.name)}</h2>
+    <p>${esc(title.name)} · Level ${li.level}. Everything here is earned or chosen — never bought with an advantage.</p>
+  </div>
+
+  <div class="profile-modal-grid">
+    <section class="profile-identity panel glass">
+      <div class="profile-avatar">${icon('comet')}<span>Lv ${li.level}</span></div>
+      <div class="profile-name-block">
+        <label class="mini-label" for="profile-name">Display name</label>
+        <div class="profile-name-row">
+          <input id="profile-name" type="text" maxlength="18" autocomplete="nickname" spellcheck="false" value="${esc(save.profile.name)}">
+          <button class="btn btn-primary btn-sm" data-action="save-profile">Save</button>
+        </div>
+        <p class="fine-print">Shown on community boards. 2–18 characters. You can change it any time.</p>
+      </div>
+      <div class="profile-xp">
+        <div class="progress-label"><span>${compact(li.into)} / ${compact(li.need)} XP</span><span>${Math.round(li.pct * 100)}%</span></div>
+        <div class="progress"><span style="width:${Math.round(li.pct * 100)}%"></span></div>
+      </div>
+      <div class="profile-skyid">
+        <span class="mini-label">Sky ID</span>
+        <code>${cloud?.id ? esc(cloud.id) : 'Created with your first finished run'}</code>
+        <div class="profile-skyid-actions">
+          ${cloud?.id ? `<button class="btn btn-ghost btn-xs" data-action="copy-sky-code">${icon('copy')} Copy</button>` : ''}
+          <button class="btn btn-ghost btn-xs" data-action="open-ranks">${icon('trophy')} Boards</button>
+          <button class="btn btn-ghost btn-xs" data-action="sync-purchases">${icon('refresh')} Sync purchases</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="profile-stats-panel panel glass">
+      <span class="mini-label">The record</span>
+      <div class="profile-stat-grid">
+        <div><span>Best climb</span><strong>${fmt(save.stats.bestHeight)} m</strong></div>
+        <div><span>Runs</span><strong>${fmt(save.stats.runs)}</strong></div>
+        <div><span>Stars</span><strong>${fmt(save.stats.totalStars)}</strong></div>
+        <div><span>Perfects</span><strong>${fmt(save.stats.totalPerfects)}</strong></div>
+        <div><span>Constellations</span><strong>${fmt(save.stats.constellations)}</strong></div>
+        <div><span>Daily streak</span><strong>${fmt(save.stats.dailyStreak)}</strong></div>
+      </div>
+      <div class="profile-inventory-row">
+        <div><span class="mini-label">Inventory</span><strong>${inventoryCount} pieces kept</strong></div>
+        <button class="btn btn-ghost btn-sm" data-action="inventory">${icon('bag')} Open</button>
+      </div>
+    </section>
+  </div>
+
+  <section class="profile-section">
+    <div class="section-head"><div><span class="mini-label">Titles</span><h3>How the sky knows you</h3></div><span class="section-note">${TITLES.filter((t) => titleUnlocked(save, t)).length} / ${TITLES.length} unlocked</span></div>
+    <div class="title-grid">${titleCards}</div>
+  </section>
+
+  <section class="profile-section">
+    <div class="section-head"><div><span class="mini-label">Collections</span><h3>The sets worth completing</h3></div><span class="section-note">${COLLECTIONS.filter((c) => collectionState(save, c).claimed).length} claimed</span></div>
+    <div class="collection-grid">${collectionCards}</div>
+    <p class="fine-print">Premium mythic pieces are optional and never required for a collection reward.</p>
+  </section>
+
+  <div class="modal-foot-actions">
+    <button class="btn btn-ghost" data-action="missions" data-kind="weekly">${icon('trophy')} Weekly missions</button>
+    <button class="btn btn-ghost" data-action="settings">${icon('settings')} Settings</button>
+  </div>`;
+}
+
+export function inventoryView(save, opts = {}) {
+  const group = opts.group || 'trail';
+  const meta = COSMETIC_GROUPS.find((g) => g.id === group) || COSMETIC_GROUPS[0];
+  const owned = meta.items.filter((item) => save.owned.includes(`${group}:${item.id}`));
+  const equippedId = save.equipped[group];
+  return `
+  <div class="modal-head">
+    <span class="mini-label">Inventory</span>
+    <h2 id="modal-title">Everything you carry.</h2>
+    <p>${save.owned.length} pieces kept across trails, comets and skies. Equip anything you own; nothing here was random.</p>
+  </div>
+  <div class="segmented inventory-tabs" role="tablist" aria-label="Inventory type">
+    ${COSMETIC_GROUPS.map((g) => `<button role="tab" aria-selected="${g.id === group}" class="seg ${g.id === group ? 'is-active' : ''}" data-action="inventory-tab" data-group="${g.id}">${esc(g.label)} <em>${g.items.filter((i) => save.owned.includes(`${g.id}:${i.id}`)).length}</em></button>`).join('')}
+  </div>
+  <div class="inventory-grid">
+    ${owned.length ? owned.map((item) => {
+      const key = `${group}:${item.id}`;
+      const equipped = equippedId === item.id;
+      return `
+      <article class="inventory-card ${equipped ? 'is-equipped' : ''} ${rarityClass(item.rarity)}">
+        <div class="inventory-art"><canvas data-cosprev="${key}" width="260" height="120" aria-hidden="true"></canvas><span class="rarity-tag">${esc(item.rarity)}</span>${Number(item.premiumPrice) > 0 ? `<span class="source-tag source-premium">${icon('crown')} Premium</span>` : ''}</div>
+        <div class="inventory-copy">
+          <strong>${esc(item.name)}</strong>
+          <button class="btn ${equipped ? 'btn-quiet' : 'btn-ghost'} btn-xs" data-action="cosmetic" data-key="${key}" ${equipped ? 'disabled' : ''}>${equipped ? `${icon('check')} Equipped` : 'Equip'}</button>
+        </div>
+      </article>`;
+    }).join('') : `<div class="inventory-empty">${icon('bag')}<p>Nothing owned in this group yet. Find it in the Midnight Store or the sky.</p><button class="btn btn-primary btn-sm" data-action="nav-store">Visit the store</button></div>`}
+  </div>
+  <div class="modal-foot-actions">
+    <button class="btn btn-ghost" data-action="nav-store">${icon('bag')} Midnight Store</button>
+    <button class="btn btn-ghost" data-action="profile">${icon('users')} Profile</button>
+  </div>`;
+}
+
+/* ================================================================== */
+/* Purchase confirmation & challenges                                 */
+/* ================================================================== */
+
+export function purchaseView(o) {
+  const product = o.product;
+  const items = (product.items || []).map((key) => COSMETICS_BY_KEY.get(key)).filter(Boolean);
+  return `
+  <div class="modal-head purchase-head">
+    <span class="mini-label">Secure checkout</span>
+    <h2 id="modal-title">${esc(product.name)}</h2>
+    <p>${product.kind === 'bundle' ? 'Three mythic pieces, one purchase.' : 'One mythic cosmetic, kept forever.'} Cosmetic only — never physics, score or rewards.</p>
+  </div>
+  <div class="purchase-grid">
+    <div class="purchase-art-grid">
+      ${items.map((item) => `<div class="purchase-art"><canvas data-cosprev="${item.key}" width="320" height="180" aria-hidden="true"></canvas><span>${esc(item.name)}</span><em>${esc(item.rarity)}</em></div>`).join('')}
+    </div>
+    <aside class="purchase-summary">
+      <span class="mini-label">One-time purchase</span>
+      <div class="purchase-price"><strong>${money(product.price)}</strong>${product.compareAt ? `<s>${money(product.compareAt)}</s>` : ''}</div>
+      <ul class="purchase-list">
+        ${items.map((item) => `<li>${icon('check')} ${esc(item.name)}</li>`).join('')}
+        <li>${icon('check')} Kept on your Sky ID</li>
+        <li>${icon('check')} No subscription</li>
+        <li>${icon('check')} No gameplay advantage</li>
+      </ul>
+      ${o.ready
+        ? `<button class="btn btn-gold w-full" data-action="purchase-confirm" data-sku="${esc(o.sku)}" autofocus>${icon('crown')} Continue to secure checkout</button>
+           <p class="fine-print">You will finish payment in the provider's secure page. ZENITH never sees your card details. The item unlocks only after the provider confirms payment - return in this same browser so the verified purchase can reach this save.</p>`
+        : `<button class="btn btn-quiet w-full" disabled>${icon('lock')} Checkout not connected</button>
+           <p class="alias-notice">${icon('info')} ${esc(o.reason || 'Checkout is not connected in this build. Nothing can be charged.')}</p>`}
+      <button class="btn btn-ghost btn-sm w-full" data-action="close-modal">Not now</button>
+    </aside>
+  </div>
+  <p class="fine-print purchase-terms">By continuing you agree to the <a href="terms.html#payments" target="_blank" rel="noopener">payment terms</a>. Prices are in ${esc(CONFIG.premium?.currency || 'USD')}. Refunds follow the provider’s policy; this is a digital cosmetic delivered instantly after verification.</p>`;
+}
+
+export function challengeView(challenge) {
+  return `
+  <div class="modal-head challenge-head">
+    <span class="mini-label">A challenge from the sky</span>
+    <h2 id="modal-title">${esc(challenge.name)} climbed ${fmt(challenge.height)} m.</h2>
+    <p>${esc(titleName(challenge.title))} set this run on a fixed seed. Beat the height or the score — the same stars will be waiting.</p>
+  </div>
+  <div class="challenge-vs">
+    <div class="challenge-target">
+      <span>Their height</span>
+      <strong>${fmt(challenge.height)} <em>m</em></strong>
+    </div>
+    <div class="challenge-target">
+      <span>Their score</span>
+      <strong>${fmt(challenge.score)}</strong>
+    </div>
+    <div class="challenge-target">
+      <span>Mode</span>
+      <strong>${challenge.mode === 'daily' ? 'Daily' : 'Free'}</strong>
+    </div>
+  </div>
+  <div class="challenge-note">${icon('compass')} <p>The same seed, the same stars. Challenge runs count for XP and missions, but not for community boards.</p></div>
+  <div class="modal-foot-actions">
+    <button class="btn btn-primary btn-lg" data-action="start-challenge">${icon('play')} Beat this run</button>
+    <button class="btn btn-ghost" data-action="close-modal">Later</button>
+  </div>
+  <p class="fine-print">No account needed. The challenge link carries only the seed and the result, not your save.</p>`;
 }

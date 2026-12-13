@@ -11,7 +11,7 @@ export const SITE = {
   description:
     'A one-finger ascent through a singing sky. Tether to stars, release at the perfect moment and compose your own dawn. Play free in your browser.',
   email: 'hello@zenithic.app',
-  version: '1.1.0',
+  version: '1.2.0',
   themeColor: '#05060f',
 };
 
@@ -33,30 +33,17 @@ export const CONFIG = {
   },
   premium: {
     // Premium cosmetics are sold for real money, never for earned currency
-    // and never for gameplay power. Each product is a checkout link from a
-    // provider such as Stripe Payment Links, Lemon Squeezy or Gumroad.
+    // and never for gameplay power. Checkout is created server-side by the
+    // Cloudflare Worker (worker/index.js) and every return is verified with
+    // Stripe before an entitlement is written to D1 and unlocked here.
     //
-    // To go live, paste the checkout URL for each SKU below. Configure the
-    // provider's success URL as:
-    //   https://zenithic.app/?purchase=<sku>#store
-    // A successful return unlocks the item in the player's local save.
-    //
-    // The return unlock is intentionally local-first, not a server-verified
-    // entitlement. Until a product URL is filled in, a bare ?purchase= link
-    // is ignored, so premium items cannot be unlocked for free by URL while
-    // checkout is disconnected.
+    // Nothing unlocks from a URL alone. If the server has no STRIPE_SECRET_KEY
+    // or price configured, the buy dialog says so and cannot charge.
+    provider: 'stripe',
     enabled: true,
     currency: 'USD',
     symbol: '$',
-    successParam: 'purchase',
     supportUrl: '',
-    products: {
-      'trail:prismatic': '',
-      'comet:halo': '',
-      'sky:celestia': '',
-      'bundle:dawnlight': '',
-      'bundle:celestial': '',
-    },
     bundles: [
       {
         id: 'dawnlight',

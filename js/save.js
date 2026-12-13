@@ -3,10 +3,17 @@
    ============================================================ */
 
 import { CONFIG } from './config.js';
-import { dateKey } from './util.js';
+import { dateKey, weekKey } from './util.js';
 import { DEFAULT_EQUIPPED, STARTER_OWNED, UPGRADES } from './data.js';
 
 const nowIso = () => new Date().toISOString();
+
+function freshMissions() {
+  return {
+    daily: { date: dateKey(), progress: {}, claimed: [] },
+    weekly: { week: weekKey(), progress: {}, claimed: [] },
+  };
+}
 
 function freshUpgrades() {
   const out = {};
@@ -19,7 +26,7 @@ export function defaultSave() {
     v: CONFIG.saveVersion,
     created: nowIso(),
     updated: nowIso(),
-    profile: { name: 'Skyfarer' },
+    profile: { name: 'Skyfarer', title: null },
     currencies: { dust: 150, prisms: 1 },
     xp: 0,
     equipped: { ...DEFAULT_EQUIPPED },
@@ -58,14 +65,21 @@ export function defaultSave() {
       completed: false,
     },
     achievements: [],
+    missions: freshMissions(),
+    collections: { claimed: [] },
+    friends: [],
+    cloud: null,
     settings: {
       music: 0.55,
       sfx: 0.7,
       reducedMotion: false,
       highContrast: false,
       consent: null, // 'ads' | 'essential'
-      hints: true,
+      hints: false,
+      hintsChosen: false,
       haptics: true,
+      ghost: true,
+      community: true,
     },
     history: [],
     flags: {
@@ -151,6 +165,9 @@ export class SaveStore {
     data.achievements = Array.isArray(data.achievements) ? [...new Set(data.achievements)] : [];
     data.history = Array.isArray(data.history) ? data.history.slice(0, 40) : [];
     data.settings = clampSettings(data.settings || {});
+    // The first flight teaches by itself. Guided arcs stay off afterwards
+    // unless the player explicitly asks for them in Settings.
+    if (!data.settings.hintsChosen) data.settings.hints = false;
     if (!data.daily || data.daily.date !== dateKey()) {
       data.daily = { date: dateKey(), attempts: 0, bestHeight: 0, bestScore: 0, claimed: [], completed: false };
     }
@@ -175,7 +192,43 @@ export class SaveStore {
     for (const slot of ['trail', 'comet', 'sky']) {
       if (!data.owned.includes(`${slot}:${data.equipped[slot]}`)) data.equipped[slot] = DEFAULT_EQUIPPED[slot];
     }
-    data.profile = data.profile || { name: 'Skyfarer' };
+    data.profile = data.profile || { name: 'Skyfarer', title: null };
+    if (typeof data.profile.name !== 'string' || !data.profile.name.trim()) data.profile.name = 'Skyfarer';
+    data.profile.name = data.profile.name.slice(0, 18);
+    if (typeof data.profile.title !== 'string' || !data.profile.title) data.profile.title = null;
+    data.friends = Array.isArray(data.friends)
+      ? [...new Set(data.friends.filter((id) => typeof id === 'string' && /^[a-f0-9]{10}$/.test(id)))].slice(0, 20)
+      : [];
+    data.collections = isObject(data.collections) ? data.collections : { claimed: [] };
+    data.collections.claimed = Array.isArray(data.collections.claimed)
+      ? [...new Set(data.collections.claimed.filter((id) => typeof id === 'string'))]
+      : [];
+    if (isObject(data.cloud) && typeof data.cloud.id === 'string' && /^[a-f0-9]{10}$/.test(data.cloud.id)
+      && typeof data.cloud.token === 'string' && /^[a-f0-9]{48}$/.test(data.cloud.token)) {
+      data.cloud = {
+        id: data.cloud.id,
+        token: data.cloud.token,
+        name: typeof data.cloud.name === 'string' ? data.cloud.name.slice(0, 18) : data.profile.name,
+        lastSync: Number(data.cloud.lastSync) || 0,
+      };
+    } else {
+      data.cloud = null;
+    }
+    const missions = isObject(data.missions) ? data.missions : freshMissions();
+    if (!isObject(missions.daily) || missions.daily.date !== dateKey()) {
+      missions.daily = { date: dateKey(), progress: {}, claimed: [] };
+    }
+    if (!isObject(missions.weekly) || missions.weekly.week !== weekKey()) {
+      missions.weekly = { week: weekKey(), progress: {}, claimed: [] };
+    }
+    for (const slot of ['daily', 'weekly']) {
+      const entry = missions[slot];
+      entry.progress = isObject(entry.progress) ? entry.progress : {};
+      entry.claimed = Array.isArray(entry.claimed) ? [...new Set(entry.claimed)] : [];
+    }
+    data.missions = missions;
+    data.settings.ghost = data.settings.ghost !== false;
+    data.settings.community = data.settings.community !== false;
     data.flags = data.flags || {};
     data.updated = nowIso();
     return data;
@@ -183,6 +236,7 @@ export class SaveStore {
 
   ensureToday() {
     const today = dateKey();
+    let changed = false;
     if (this.data.daily.date !== today) {
       this.data.daily = {
         date: today,
@@ -192,8 +246,20 @@ export class SaveStore {
         claimed: [],
         completed: false,
       };
-      this.changed();
+      changed = true;
     }
+    if (!this.data.missions || this.data.missions.daily?.date !== today) {
+      this.data.missions = this.data.missions || {};
+      this.data.missions.daily = { date: today, progress: {}, claimed: [] };
+      changed = true;
+    }
+    const week = weekKey();
+    if (!this.data.missions.weekly || this.data.missions.weekly.week !== week) {
+      this.data.missions = this.data.missions || {};
+      this.data.missions.weekly = { week, progress: {}, claimed: [] };
+      changed = true;
+    }
+    if (changed) this.changed();
   }
 
   changed() {

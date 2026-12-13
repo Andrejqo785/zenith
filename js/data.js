@@ -2,6 +2,8 @@
    ZENITH — world data, economy, cosmetics & achievements
    ============================================================ */
 
+import { RNG } from './util.js';
+
 export const LAYERS = [
   {
     id: 'cloudsea', name: 'Cloudsea', from: 0, to: 500,
@@ -75,7 +77,9 @@ export const TRAILS = [
   { id: 'emberfall', name: 'Emberfall', rarity: 'Rare', style: 'wisp', colors: ['#ffb36b', '#ff5f6d'], price: 3800 },
   { id: 'rosehalo', name: 'Rose Halo', rarity: 'Rare', style: 'spark', colors: ['#ffc2d6', '#ff7aa8', '#ffd6a0'], price: 3600 },
   { id: 'verdant', name: 'Verdant', rarity: 'Rare', style: 'spark', colors: ['#b4f7a0', '#5ce1a3'], price: 4200 },
+  { id: 'starfall', name: 'Starfall', rarity: 'Epic', style: 'spark', colors: ['#fff3c4', '#ffc46b', '#ff7e9d'], price: 5200 },
   { id: 'solaris', name: 'Solaris', rarity: 'Epic', style: 'ribbon', colors: ['#fff4c4', '#ffcf66', '#ff9b4a'], price: 4, currency: 'prism' },
+  { id: 'nebula', name: 'Nebula', rarity: 'Epic', style: 'wisp', colors: ['#cbb4ff', '#7f6bff', '#ff9de2'], price: 7, currency: 'prism' },
   { id: 'eclipse', name: 'Eclipse', rarity: 'Epic', style: 'wisp', colors: ['#c1a7ff', '#5b32a8', '#ff8ae0'], price: 6, currency: 'prism' },
   { id: 'prismatic', name: 'Prismatic', rarity: 'Mythic', style: 'prism', colors: ['#ff9e9e', '#ffe38a', '#9df5c7', '#8db9ff', '#d8a5ff'], price: 0, premiumPrice: 4.99, source: 'premium' },
 ];
@@ -87,6 +91,8 @@ export const COMETS = [
   { id: 'crystal', name: 'Sky Crystal', rarity: 'Rare', shape: 'crystal', price: 3400, colors: ['#c7f9ff', '#7fb8ff'] },
   { id: 'bloom', name: 'Star Bloom', rarity: 'Rare', shape: 'bloom', price: 4400, colors: ['#ffd6ec', '#ff9dce'] },
   { id: 'emberwing', name: 'Emberwing', rarity: 'Epic', shape: 'wing', price: 4800, colors: ['#ffe0a3', '#ff8a5c'] },
+  { id: 'frost', name: 'Frostlight', rarity: 'Rare', shape: 'crystal', price: 3200, colors: ['#eaffff', '#8bd7ff'] },
+  { id: 'nova', name: 'Nova', rarity: 'Epic', shape: 'bloom', price: 4600, colors: ['#fff0b8', '#ff9a6b'] },
   { id: 'seer', name: 'The Seer', rarity: 'Epic', shape: 'eye', price: 4, currency: 'prism', colors: ['#d8f6ff', '#8f7bff'] },
   { id: 'halo', name: 'Halo', rarity: 'Mythic', shape: 'halo', price: 0, premiumPrice: 3.99, source: 'premium', colors: ['#fff3cf', '#ffd27d'] },
   { id: 'ascendant', name: 'Ascendant', rarity: 'Mythic', shape: 'ascendant', price: 0, source: 'achievement', colors: ['#fff8dc', '#ffd27d', '#9d7bff'] },
@@ -117,6 +123,14 @@ export const SKIES = [
   {
     id: 'tempest', name: 'Tempest', rarity: 'Rare', price: 4000,
     bg: ['#03080c', '#071722', '#0c2933', '#15343d'], accent: '#86f5e1', accent2: '#7fa9ff', orb: '#c6fff4',
+  },
+  {
+    id: 'ember', name: 'Ember Sky', rarity: 'Rare', price: 4200,
+    bg: ['#0b0408', '#241016', '#4a1c1c', '#7a3520'], accent: '#ffb27d', accent2: '#ff6f61', orb: '#ffe0b8',
+  },
+  {
+    id: 'starlit', name: 'Starlit Sea', rarity: 'Epic', price: 6, currency: 'prism',
+    bg: ['#02060f', '#061a33', '#0c3352', '#1c4a63'], accent: '#9fe8ff', accent2: '#6f9dff', orb: '#e2fbff',
   },
   {
     id: 'void', name: 'The Void', rarity: 'Epic', price: 7, currency: 'prism',
@@ -367,3 +381,133 @@ export const GUIDE_STEPS = [
     body: 'Catch five stars without breaking the chain to complete a constellation. It bursts, restores a light and lifts you higher.',
   },
 ];
+
+/* ---------------- missions ---------------- */
+export const MISSION_POOL = [
+  {
+    id: 'runs', name: 'Take flight', metric: 'runs', icon: 'play',
+    desc: 'Complete {n} ascents.', unit: 'runs',
+    daily: 2, weekly: 8,
+  },
+  {
+    id: 'height', name: 'High air', metric: 'height', icon: 'up',
+    desc: 'Reach {n} m in a single climb.', unit: 'm',
+    daily: 700, weekly: 2600,
+  },
+  {
+    id: 'catches', name: 'Star gatherer', metric: 'catches', icon: 'star',
+    desc: 'Catch {n} stars.', unit: 'stars',
+    daily: 35, weekly: 220,
+  },
+  {
+    id: 'perfects', name: 'Perfect ear', metric: 'perfects', icon: 'metronome',
+    desc: 'Land {n} perfect releases.', unit: 'perfect arcs',
+    daily: 10, weekly: 60,
+  },
+  {
+    id: 'constellations', name: 'Sky weaver', metric: 'constellations', icon: 'constellation',
+    desc: 'Complete {n} constellations.', unit: 'constellations',
+    daily: 2, weekly: 10,
+  },
+  {
+    id: 'daily', name: 'Daily devotion', metric: 'daily', icon: 'sun',
+    desc: 'Enter the Daily Ascent {n} time(s).', unit: 'daily runs',
+    daily: 1, weekly: 4,
+  },
+  {
+    id: 'zen', name: 'Stillness', metric: 'zenSeconds', icon: 'leaf',
+    desc: 'Drift for {n} minutes in Zen.', unit: 'minutes',
+    daily: 2, weekly: 10, scale: 60,
+  },
+  {
+    id: 'dust', name: 'Dust trail', metric: 'dust', icon: 'dust',
+    desc: 'Gather {n} stardust in runs.', unit: 'stardust',
+    daily: 220, weekly: 1500,
+  },
+];
+
+export const MISSION_COUNT = 3;
+
+export function missionsFor(kind, key) {
+  const rng = new RNG(`zenith-missions-${kind}-${key}`);
+  return rng.shuffle([...MISSION_POOL]).slice(0, MISSION_COUNT).map((mission) => {
+    const target = kind === 'weekly' ? mission.weekly : mission.daily;
+    return {
+      ...mission,
+      target,
+      displayTarget: mission.scale ? Math.round(target / mission.scale) : target,
+      reward: kind === 'weekly' ? { dust: 300, prisms: 1 } : { dust: 60 },
+    };
+  });
+}
+
+/* ---------------- titles ---------------- */
+export const TITLES = [
+  { id: 'drifter', name: 'Drifter', desc: 'Begin the ascent.', auto: true },
+  { id: 'skywalker', name: 'Skywalker', desc: 'Reach level 5.', level: 5 },
+  { id: 'starweaver', name: 'Starweaver', desc: 'Reach level 10.', level: 10 },
+  { id: 'aurora', name: 'Aurora', desc: 'Reach level 20.', level: 20 },
+  { id: 'celestine', name: 'Celestine', desc: 'Reach level 35.', level: 35 },
+  { id: 'archon', name: 'Archon', desc: 'Reach level 50.', level: 50 },
+  { id: 'zenith', name: 'Zenith', desc: 'Reach level 75.', level: 75 },
+  { id: 'dawnkeeper', name: 'Dawnkeeper', desc: 'Keep a 7-day Daily streak.', achievement: 'streak_7' },
+  { id: 'weaver', name: 'Constellation Weaver', desc: 'Complete 10 constellations.', achievement: 'constellations_10' },
+  { id: 'collector', name: 'Keeper of Skies', desc: 'Complete any cosmetic collection.', collection: true },
+  { id: 'curator', name: 'Mythic Curator', desc: 'Own all three mythic premium pieces.', ownedAll: ['trail:prismatic', 'comet:halo', 'sky:celestia'] },
+];
+
+export function titleUnlocked(save, title) {
+  if (!title) return false;
+  if (title.auto) return true;
+  if (title.level && levelInfo(save.xp).level >= title.level) return true;
+  if (title.achievement && save.achievements.includes(title.achievement)) return true;
+  if (title.collection && (save.collections?.claimed?.length || 0) > 0) return true;
+  if (title.ownedAll && title.ownedAll.every((key) => save.owned.includes(key))) return true;
+  return false;
+}
+
+export function activeTitle(save) {
+  const chosen = TITLES.find((title) => title.id === save.profile?.title);
+  if (chosen && titleUnlocked(save, chosen)) return chosen;
+  const autoName = titleForLevel(levelInfo(save.xp).level);
+  return TITLES.find((title) => title.name === autoName) || TITLES[0];
+}
+
+/* ---------------- collections ---------------- */
+export const COLLECTIONS = [
+  {
+    id: 'trailbound',
+    name: 'The Ribbon Makers',
+    group: 'trail',
+    desc: 'Every trail that can be earned with stardust or prisms.',
+    items: TRAILS.filter((item) => !item.premiumPrice).map((item) => `trail:${item.id}`),
+    reward: { dust: 900, prisms: 2 },
+  },
+  {
+    id: 'cometchoir',
+    name: 'The Comet Choir',
+    group: 'comet',
+    desc: 'Every comet shaped by play, not by a price tag.',
+    items: COMETS.filter((item) => !item.premiumPrice && item.source !== 'achievement').map((item) => `comet:${item.id}`),
+    reward: { dust: 800, prisms: 2 },
+  },
+  {
+    id: 'horizonkeeper',
+    name: 'The Horizon Keeper',
+    group: 'sky',
+    desc: 'Every sky that can be earned in the Midnight Store.',
+    items: SKIES.filter((item) => !item.premiumPrice).map((item) => `sky:${item.id}`),
+    reward: { dust: 1000, prisms: 2 },
+  },
+];
+
+export function collectionState(save, collection) {
+  const owned = collection.items.filter((key) => save.owned.includes(key)).length;
+  const total = collection.items.length;
+  return {
+    owned,
+    total,
+    complete: owned === total,
+    claimed: save.collections?.claimed?.includes(collection.id) || false,
+  };
+}

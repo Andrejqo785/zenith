@@ -45,10 +45,10 @@
   <main id="doc-main" class="doc-wrap">
     <section class="doc-hero">
       <span class="doc-kicker"><i></i> Privacy, in plain language</span>
-      <h1>Your sky stays<br><span class="gradient-text">on your device.</span></h1>
-      <p class="doc-lede">No account. No cloud save. No analytics script in this build. ZENITH is designed to be a small, self-contained place — and this page explains exactly where the few pieces of data live.</p>
+      <h1>Your save stays<br><span class="gradient-text">on your device.</span></h1>
+      <p class="doc-lede">No account and no analytics. Your progress is local; community boards are optional, and a purchase unlocks only after the payment provider verifies it on our server.</p>
       <div class="doc-meta">
-        <span>Last updated 10 December 2026</span><i></i>
+        <span>Last updated 13 December 2026</span><i></i>
         <span>Applies to zenithic.app</span>
       </div>
     </section>
@@ -59,6 +59,7 @@
         <a href="#short">The short version</a>
         <a href="#stored">What is stored</a>
         <a href="#hosting">Hosting &amp; logs</a>
+        <a href="#community">Community boards</a>
         <a href="#ads">Sponsor moments</a>
         <a href="#purchases">Purchases</a>
         <a href="#storage">Local storage &amp; PWA</a>
@@ -67,7 +68,7 @@
         <a href="#rights">Your choices &amp; rights</a>
         <a href="#changes">Changes</a>
         <a href="#contact">Contact</a>
-        <p class="toc-note">You can erase everything from Settings → Save data → Start over, or by clearing this site’s data in your browser.</p>
+        <p class="toc-note">You can erase the local save in Settings → Save data, and remove submitted board entries in Settings → Community → Erase.</p>
       </aside>
 
       <article class="doc-content">
@@ -76,15 +77,16 @@
           <h2>A game should not need your life story.</h2>
           <div class="doc-card">
             <ul class="doc-list">
-              <li><strong>No account and no sign-in.</strong> We do not ask for a name, email address, phone number or birthday.</li>
-              <li><strong>Progress is local.</strong> Your save lives in this browser’s local storage. It is not synced to a server by ZENITH.</li>
+              <li><strong>No sign-in.</strong> We do not ask for a name, email address, phone number or birthday. A random Sky ID is created the first time you submit a run or buy a cosmetic, so boards and purchases can recognise the same browser.</li>
+              <li><strong>Your save is local.</strong> Progress stays in this browser. Only the run data needed for a public board entry, or the entitlement for a paid cosmetic, is sent to the community server.</li>
+              <li><strong>Community boards are optional.</strong> Finished runs are submitted to the public boards while community is on, which is the default. Turn it off in Settings and nothing new is uploaded.</li>
               <li><strong>No analytics in this build.</strong> The game does not include Google Analytics, pixel trackers, fingerprinting libraries or session recorders.</li>
-              <li><strong>No selling of personal data.</strong> There is no data to sell: we do not receive your save, your results or your contact details.</li>
+              <li><strong>No selling of personal data.</strong> We do not sell or share personal information for advertising.</li>
               <li><strong>Ads are optional and gated by your choice.</strong> House sponsor moments load no third party. A configured ad network is only contacted after you choose “Allow sponsor moments”.</li>
               <li><strong>Sharing is in your hands.</strong> Share cards are drawn locally. Nothing is uploaded unless you choose to send it through your own app.</li>
             </ul>
           </div>
-          <p>This page describes the build of ZENITH available at <a href="https://zenithic.app/">zenithic.app</a>. If the operator changes hosting, adds a network, or connects a payment provider, this policy will be updated before that change goes live.</p>
+          <p>This page describes the build of ZENITH available at <a href="https://zenithic.app/">zenithic.app</a>. If the operator changes hosting, adds a network, or changes the payment provider, this policy will be updated before that change goes live.</p>
         </section>
 
         <section class="doc-section" id="stored">
@@ -94,21 +96,40 @@
           <ul class="doc-list doc-list--plain">
             <li>Your chosen profile name (the default is “Skyfarer”).</li>
             <li>Stardust, prisms, XP, level and equipped cosmetics.</li>
-            <li>Owned cosmetics (including premium unlocks), upgrade levels and achievements.</li>
-            <li>Local records, run history, daily attempts, streak and claimed milestone indexes.</li>
-            <li>Settings: volume, reduced motion, high contrast, hints, haptics and your ad consent choice.</li>
+            <li>Owned cosmetics (including premium unlocks), upgrade levels, achievements, missions and collections.</li>
+            <li>Local records, run history, daily attempts, streak, friends (rival Sky IDs) and claimed milestone indexes.</li>
+            <li>If you use community boards or checkout: your random Sky ID, its secret token, and a local cache of verified entitlements.</li>
+            <li>Settings: volume, reduced motion, high contrast, hints, haptics, community and your ad consent choice.</li>
             <li>Small flags such as whether you have seen the tutorial.</li>
           </ul>
-          <p>There is no device identifier, advertising ID, precise location, contact list or health information in the save. The profile name is only displayed to you and is not transmitted anywhere by the game.</p>
-          <p>You can see and move this object using <strong>Settings → Save data</strong>. “Copy code” and “Download” create a portable text copy on your command. “Restore” replaces the local save with a code you provide. “Start over” deletes the local save and returns the game to its first state.</p>
+          <p>There is no device identifier, advertising ID, precise location, contact list or health information in the save. The profile name is shown to you and, when community boards are on, next to your submitted board entries. It is not used for advertising.</p>
+          <p>You can see and move this object using <strong>Settings → Save data</strong>. “Copy code” and “Download” create a portable text copy on your command. “Restore” replaces the local save with a code you provide. “Start over” deletes the local save and returns the game to its first state. Clearing site data also deletes the Sky ID token; erase board history first if you want those entries removed from the server.</p>
         </section>
 
         <section class="doc-section" id="hosting">
           <div class="eyebrow-line"><span class="mini-label">The server</span></div>
-          <h2>Hosting &amp; standard logs.</h2>
-          <p>ZENITH is a static website. The files are delivered by a hosting provider; there is no ZENITH application server receiving your gameplay. Like almost every website, the hosting provider may process standard technical request data to deliver pages and protect the service — for example an IP address, browser user agent, requested URL, referrer, and the time of the request.</p>
-          <p>That information is used for delivery, security and aggregate reliability, not to build a profile of you inside the game. The exact retention period is set by the hosting provider. ZENITH does not combine those logs with your local save, because it never receives the save.</p>
-          <p>If a content delivery network, DNS provider or font service is used, it may see the request needed to serve that resource. ZENITH’s fonts are self-hosted; the game does not call Google Fonts, a CDN for scripts, or a third-party audio service.</p>
+          <h2>Hosting, logs &amp; the small backend.</h2>
+          <p>Pages, scripts and styles are static files delivered by Cloudflare. Two features use a Cloudflare Worker and a D1 database: optional community boards and server-verified purchases. There is no ZENITH account system and no server copy of your save.</p>
+          <p>Like almost every website, Cloudflare processes standard technical request data to deliver pages and protect the service — for example an IP address, browser user agent, requested URL, referrer and the time of the request. For identity creation and run submission, the Worker uses a short, salted hash of the IP address for temporary rate limiting. The raw IP address is not written to the D1 database.</p>
+          <p>When community is on, D1 stores the random Sky ID, a one-way hash of its secret token, the display name and title you chose, and the submitted run values described below. When checkout is configured, D1 also stores Stripe checkout-session identifiers, the SKU and status, and the verified entitlement. Card data never reaches ZENITH.</p>
+          <p>These records are used to show the boards, prevent obvious abuse and keep purchases attached to the right Sky ID. They are not combined with your local save beyond the random ID and token held in that save.</p>
+        </section>
+
+        <section class="doc-section" id="community">
+          <div class="eyebrow-line"><span class="mini-label">Community boards</span></div>
+          <h2>Public by choice, not by default requirement.</h2>
+          <p>Community boards are on by default. The first time a finished Free Climb or Daily Ascent run is submitted, the game creates a random 10-character Sky ID and a secret token. No email, password or social login is involved. You can play entirely offline and turn community off in Settings.</p>
+          <h3>What can appear on a board</h3>
+          <ul class="doc-list">
+            <li>Your chosen display name and title.</li>
+            <li>Height, score, mode, date and run statistics (catches, perfect arcs, constellations, best multiplier).</li>
+            <li>For the best Daily Ascent run, a compact ghost path of the flight so other players can chase it.</li>
+            <li>Challenge links contain the seed and target result, plus the creator’s display name and title. They do not contain your save.</li>
+          </ul>
+          <p>Your friends list stays on your device. Adding a rival does not notify them and does not share your runs with them. Zen Drift runs are never submitted. Daily boards use one deterministic seed per calendar day; the server rejects implausible values, but because the game runs in your browser a board entry is a submitted result, not cryptographic proof of play.</p>
+          <h3>Turning it off and erasing it</h3>
+          <p>With community off, the game does not submit runs, fetch boards or request a ghost. Choose <strong>Settings → Community → Erase</strong> to delete your submitted scores and challenges from D1 and reset the public display name to “Skyfarer”. Premium entitlements stay attached to the Sky ID.</p>
+          <p>If you clear this site’s data first, the secret token is lost with the save. We then cannot verify that a public Sky ID belongs to you, so erase your board history before clearing local data if that matters to you.</p>
         </section>
 
         <section class="doc-section" id="ads">
@@ -133,9 +154,11 @@
         <section class="doc-section" id="purchases">
           <div class="eyebrow-line"><span class="mini-label">Premium cosmetics</span></div>
           <h2>Payments stay with the payment provider.</h2>
-          <p>A few optional mythic cosmetics are sold for money. When checkout is enabled, pressing a buy button opens a hosted checkout from a third-party payment provider such as Stripe, Lemon Squeezy or Gumroad. ZENITH never sees or stores your card number, billing address or payment credentials.</p>
-          <p>After a completed purchase, the provider returns you to zenithic.app with the purchased item’s identifier. The game then unlocks that cosmetic in your local save. The provider may process your email address, payment details and transaction data under its own privacy policy; ZENITH receives only the confirmation needed to unlock the item and does not create an account or server-side profile.</p>
-          <p>If checkout is not connected, the store says so plainly and no payment page is opened. ZENITH itself never charges you.</p>
+          <p>A few optional mythic cosmetics are sold for money. When checkout is configured, pressing a buy button asks our Worker to create a Stripe Checkout Session and opens Stripe’s hosted payment page. ZENITH never sees or stores your card number, billing address or payment credentials.</p>
+          <p>After payment, Stripe returns you to zenithic.app with a checkout-session identifier. The game asks the Worker to verify that session directly with Stripe; only a paid session owned by your Sky ID can unlock the cosmetic. A bare return link or a forged <code>?purchase=</code> value cannot unlock anything. The verified entitlement is stored in D1, and the cosmetic is cached in your local save.</p>
+          <p>The entitlement is attached to the random Sky ID and its secret token in this browser. There is no email account recovery: clearing site data or losing the device can remove the only proof of that Sky ID. Use <strong>Profile → Sync purchases</strong> on the same browser to restore anything already paid for and verified.</p>
+          <p>Stripe may process your email address, payment details and transaction data under its own privacy policy. ZENITH receives the confirmation needed to grant the entitlement, a checkout-session identifier and the purchased SKU. Records needed for accounting, tax or dispute handling may be kept as required by law.</p>
+          <p>If checkout is not connected, the store says so plainly and no payment page is opened. ZENITH itself never charges you and never simulates a purchase.</p>
         </section>
 
         <section class="doc-section" id="storage">
@@ -169,10 +192,11 @@
         <section class="doc-section" id="rights">
           <div class="eyebrow-line"><span class="mini-label">Control</span></div>
           <h2>Your choices, and how to use them.</h2>
-          <p>Because ZENITH does not have an account or a server-side profile, most privacy rights are exercised directly in your browser:</p>
+          <p>Because ZENITH has no sign-in and no server copy of your save, most privacy rights are exercised directly in your browser:</p>
           <ul class="doc-list">
             <li><strong>Access and portability:</strong> Settings → Save data → Copy code or Download gives you the complete save in a readable export.</li>
             <li><strong>Deletion:</strong> Settings → Save data → Start over erases the local save. Clearing site data in your browser also removes it and the offline cache.</li>
+            <li><strong>Community data:</strong> Settings → Community → Erase removes submitted scores and challenges from D1, while verified purchases remain attached to your Sky ID.</li>
             <li><strong>Ad choice:</strong> Settings → Privacy &amp; ads lets you change or withdraw consent at any time. Withdrawal takes effect immediately for future ad loading.</li>
             <li><strong>Email correspondence:</strong> If you contact us, you may ask us to delete your message and address. We keep support email only as long as needed to resolve the request, unless the law requires otherwise.</li>
           </ul>
@@ -202,7 +226,7 @@
               <a class="btn btn-ghost" href="guide.html">Read the manual</a>
             </div>
           </div>
-          <p class="doc-updated">Privacy policy last updated 10 December 2026 · Version 1.1 · Applies to zenithic.app and the ZENITH web app.</p>
+          <p class="doc-updated">Privacy policy last updated 13 December 2026 · Version 1.2 · Applies to zenithic.app and the ZENITH web app.</p>
         </section>
       </article>
     </div>

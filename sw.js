@@ -3,7 +3,7 @@
    Bump CACHE_VERSION whenever the shell changes.
    ============================================================ */
 
-const CACHE_VERSION = 'zenith-1.1.1';
+const CACHE_VERSION = 'zenith-1.2.1';
 const SHELL = [
   './',
   './index.html',
@@ -17,6 +17,7 @@ const SHELL = [
   './js/actions.js',
   './js/audio.js',
   './js/backdrop.js',
+  './js/cloud.js',
   './js/config.js',
   './js/data.js',
   './js/game.js',
@@ -68,6 +69,9 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(request.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname.endsWith('/sw.js')) return;
+  // API responses are live data (boards, entitlements, checkout state) and
+  // must never be served from the shell cache or reused across query strings.
+  if (url.pathname.startsWith('/api/')) return;
 
   if (request.mode === 'navigate') {
     event.respondWith(

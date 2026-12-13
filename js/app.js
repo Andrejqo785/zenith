@@ -15,10 +15,11 @@ import {
 } from './data.js';
 import {
   $, $$, fmt, compact, clamp, formatCountdown, msUntilMidnight,
-  dateKey, dailyNumber, prefersReducedMotion, RNG,
+  dateKey, dailyNumber, prefersReducedMotion,
 } from './util.js';
-import { dailyModifierForDate, dailySeed, streakValue, labView, storeView } from './views.js';
+import { dailyModifierForDate, dailySeed, streakValue, featuredCosmetic, labView, storeView, ranksView } from './views.js';
 import { actionMethods } from './actions.js';
+import { cloud } from './cloud.js';
 
 export class App {
   constructor() {
@@ -39,6 +40,23 @@ export class App {
     this.adState = null;
     this._pendingConfirm = null;
     this._reopenSettings = false;
+    this.cloudHealth = null;
+    this.ranks = {
+      board: 'daily',
+      friends: false,
+      status: 'loading',
+      entries: [],
+      me: null,
+      date: dateKey(),
+      week: null,
+      error: null,
+    };
+    this._ranksRequest = 0;
+    this.missionKind = 'daily';
+    this.inventoryGroup = 'trail';
+    this.dailyGhost = null;
+    this.activeChallenge = null;
+    this.checkoutReturning = false;
     this._lastHud = null;
     this._comboTimer = null;
     this._lightsKey = '';
@@ -89,12 +107,13 @@ export class App {
   }
 
   createScreens() {
-    for (const name of ['lab', 'store']) {
+    const labels = { lab: 'The Observatory', store: 'The Midnight Store', ranks: 'Community boards' };
+    for (const name of ['lab', 'store', 'ranks']) {
       if (document.querySelector(`[data-screen="${name}"]`)) continue;
       const section = document.createElement('section');
       section.className = 'screen page';
       section.dataset.screen = name;
-      section.setAttribute('aria-label', name === 'lab' ? 'The Observatory' : 'The Midnight Store');
+      section.setAttribute('aria-label', labels[name]);
       $('.screens').appendChild(section);
     }
   }
@@ -133,8 +152,9 @@ export class App {
       this.focusScreen();
       this.updateCountdowns();
       this.handlePurchaseReturn();
+      this.initCloud();
       const hash = (location.hash || '').replace('#', '');
-      if (['lab', 'store'].includes(hash)) {
+      if (['lab', 'store', 'ranks'].includes(hash)) {
         this.navigate(hash, { replace: true });
       } else {
         this.previews.start();
@@ -143,14 +163,17 @@ export class App {
       this.updateCountdowns();
       setInterval(() => this.tickDaily(), 30000);
       setInterval(() => this.updateCountdowns(), 1000);
+      // A background tab can miss midnight entirely. Check again the moment
+      // the player comes back, so today's sky and milestones always exist.
+      const refreshDay = () => {
+        if (document.hidden) return;
+        this.tickDaily();
+        this.updateCountdowns();
+      };
+      document.addEventListener('visibilitychange', refreshDay);
+      window.addEventListener('focus', refreshDay);
       this.handleLaunchParams();
       this.registerServiceWorker();
-      const consentDelay = prefersReducedMotion() ? 200 : 900;
-      setTimeout(() => {
-        if (CONFIG.ads.enabled && CONFIG.ads.consentRequired && !this.save.data.settings.consent) {
-          this.openConsent(false);
-        }
-      }, consentDelay);
       if (CONFIG.debug) this.exposeDebugApi();
     } catch (err) {
       console.error('ZENITH boot failed', err);
@@ -159,17 +182,114 @@ export class App {
     }
   }
 
+  async initCloud() {
+    const health = await cloud.health(true);
+    this.cloudHealth = health;
+    if (this.screen === 'store' && !this.gameActive) this.renderScreen('store');
+    // Entitlements are about purchases, not board sharing, so they still sync
+    // when community boards are switched off.
+    if (this.save.data.cloud) {
+      const result = await cloud.syncEntitlements();
+      if (result.ok) this.applyEntitlements(result.skus, { silent: true });
+    }
+    if (this.save.data.settings.community === false) return;
+    if (this.save.data.settings.ghost !== false && this.cloudHealth?.ok) this.refreshDailyGhost();
+  }
+
+  applyEntitlements(skus, opts = {}) {
+    if (!Array.isArray(skus) || !skus.length) return;
+    let changed = false;
+    for (const sku of skus) {
+      if (this.grantPremiumSku(sku, { silent: true, skipRender: true })) changed = true;
+    }
+    if (changed) {
+      this.save.changed();
+      this.syncChrome();
+      if (this.screen === 'store' && !this.gameActive) this.renderScreen('store');
+      if (!opts.silent) this.toast('Purchases synced', 'Everything bought with this Sky ID is now on this device.', 'mint');
+    }
+  }
+
+  async refreshDailyGhost() {
+    if (this.save.data.settings.ghost === false || !this.cloudHealth?.ok) {
+      this.dailyGhost = null;
+      return;
+    }
+    const ghost = await cloud.ghostFor(dateKey());
+    this.dailyGhost = ghost?.path?.length ? { date: dateKey(), ...ghost } : null;
+  }
+
+  async handlePurchaseReturn() {
+    const params = new URLSearchParams(location.search);
+    if (params.get('checkout') === 'cancel') {
+      this.toast('Checkout cancelled', 'Nothing was charged. The sky is unchanged.', 'rose');
+      params.delete('checkout');
+      const query = params.toString();
+      try {
+        history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}${location.hash || ''}`);
+      } catch (_) {}
+      return;
+    }
+    if (params.get('checkout') !== 'success') return;
+    const sessionId = params.get('session_id');
+    if (!sessionId) return;
+    this.checkoutReturning = true;
+    this.toast('Verifying purchase', 'Waiting for the payment provider to confirm.', 'prism');
+    const result = await cloud.verifyCheckout(sessionId);
+    this.checkoutReturning = false;
+    params.delete('checkout');
+    params.delete('session_id');
+    const query = params.toString();
+    try {
+      history.replaceState(null, '', `${location.pathname}${query ? `?${query}` : ''}#store`);
+    } catch (_) {}
+    if (!result.ok) {
+      const reason = result.offline
+        ? 'The payment server could not be reached. Your payment is safe — open Profile → Sync purchases the moment you are back online.'
+        : result.error === 'checkout_not_configured'
+          ? 'Checkout verification is not configured in this build. Nothing was unlocked and no simulated purchase was applied.'
+          : result.error === 'session_not_yours'
+            ? 'That payment session belongs to a different Sky ID.'
+            : 'The payment could not be verified yet. Try Profile → Sync purchases in a moment.';
+      this.toast(result.offline ? 'Verification is offline' : 'Purchase not verified', reason, 'rose');
+      return;
+    }
+    if (result.pending) {
+      this.toast('Payment pending', 'The provider has not marked the payment as complete yet. Use Sync purchases once it settles.', 'gold');
+      return;
+    }
+    if (result.granted?.length) {
+      for (const sku of result.granted) this.grantPremiumSku(sku, { silent: true, skipRender: true });
+      this.save.changed();
+      this.syncChrome();
+      this.navigate('store');
+      this.audio?.levelUp?.();
+      this.toast('Purchase complete', 'The provider confirmed payment. Your mythic piece is now owned.', 'gold');
+    } else if (result.skus?.length) {
+      this.applyEntitlements(result.skus, { silent: true });
+      this.navigate('store');
+      this.toast('Already kept', 'This purchase was already attached to your Sky ID.', 'mint');
+    }
+  }
+
   handleLaunchParams() {
     const params = new URLSearchParams(location.search);
     const open = params.get('open');
     const play = params.get('play');
+    const challengeId = params.get('challenge');
+    if (/^[a-f0-9]{10}$/.test(challengeId || '')) {
+      setTimeout(() => {
+        if (!this.gameActive) this.openChallenge(challengeId);
+      }, 420);
+      return;
+    }
     if (open === 'daily') {
       setTimeout(() => {
         if (!this.gameActive) this.openDaily();
       }, 480);
       return;
     }
-    if (['lab', 'store'].includes(open)) {
+    if (['lab', 'store', 'ranks'].includes(open)) {
       setTimeout(() => {
         if (!this.gameActive) this.navigate(open);
       }, 360);
@@ -332,7 +452,7 @@ export class App {
   /* ------------------------------------------------------------------ */
 
   navigate(name, opts = {}) {
-    if (!['home', 'lab', 'store'].includes(name)) return;
+    if (!['home', 'lab', 'store', 'ranks'].includes(name)) return;
     if (this.gameActive) return;
     if (!$('#modal-root')?.hidden) this.hardCloseModal();
     this.screen = name;
@@ -364,11 +484,17 @@ export class App {
     if (name === 'lab') {
       section.innerHTML = labView(this.save.data);
     } else if (name === 'store') {
-      section.innerHTML = storeView(this.save.data, { group: this.storeGroup });
+      section.innerHTML = storeView(this.save.data, {
+        group: this.storeGroup,
+        checkoutReady: Boolean(this.cloudHealth?.checkout),
+      });
       requestAnimationFrame(() => {
         this.previews.start();
         this.initAdsenseSlots();
       });
+    } else if (name === 'ranks') {
+      section.innerHTML = ranksView(this.save.data, this.ranks);
+      this.loadRanks();
     }
     this.initAdsenseSlots();
   }
@@ -463,16 +589,10 @@ export class App {
   }
 
   renderFeatured(home) {
-    const pool = [
-      ...TRAILS.filter((t) => t.price > 0),
-      ...COMETS.filter((c) => c.price > 0),
-      ...SKIES.filter((s) => s.price > 0),
-    ];
-    if (!pool.length) return;
-    const rng = new RNG(`zenith-featured-${dateKey()}`);
-    const item = rng.pick(pool);
-    const group = TRAILS.includes(item) ? 'trail' : COMETS.includes(item) ? 'comet' : 'sky';
-    this.featuredKey = `${group}:${item.id}`;
+    const dailyFind = featuredCosmetic();
+    if (!dailyFind) return;
+    const { item, group } = dailyFind;
+    this.featuredKey = dailyFind.key;
     const set = (name, value) => {
       for (const el of $$(`[data-bind="${name}"]`, home)) el.textContent = value;
     };
@@ -499,7 +619,19 @@ export class App {
     if (before !== this.save.data.daily.date) {
       this.renderChrome();
       this.renderHomeBindings();
+      this.dailyGhost = null;
       if (this.modalName === 'daily') this.openDaily();
+      if (this.modalName === 'missions') this.openMissions(this.missionKind);
+      if (this.screen === 'store' && !this.gameActive) this.renderScreen('store');
+      if (this.screen === 'ranks' && !this.gameActive) {
+        this.ranks.date = dateKey();
+        this.ranks.week = null;
+        this.ranks.me = null;
+        this.loadRanks();
+      }
+      if (this.ready && !this.gameActive) {
+        this.toast('A new sky has arrived', 'Daily Ascent, its milestones and today’s find have reset.', 'gold');
+      }
     }
   }
 
@@ -567,8 +699,22 @@ export class App {
           if (this.game) this.game.reduced = reduced;
         }
         if (key === 'highContrast') document.body.classList.toggle('hc', el.checked);
-        if (key === 'hints' && this.game) this.game.settings.hints = el.checked;
+        if (key === 'hints') {
+          this.save.data.settings.hintsChosen = true;
+          if (this.game) this.game.settings.hints = el.checked;
+        }
         if (key === 'haptics' && this.game) this.game.settings.haptics = el.checked;
+        if (key === 'ghost') {
+          if (!el.checked) this.dailyGhost = null;
+          else if (this.cloudHealth?.ok) this.refreshDailyGhost();
+        }
+        if (key === 'community' && el.checked) {
+          this.initCloud();
+        }
+        if (key === 'community' && !el.checked) {
+          this.dailyGhost = null;
+          this.ranks = { ...this.ranks, status: 'offline', error: 'community_off', entries: [], me: null };
+        }
       }
       this.save.changed();
       this.syncSoundIcon();
@@ -579,10 +725,11 @@ export class App {
   /* run lifecycle                                                      */
   /* ------------------------------------------------------------------ */
 
-  startRun(mode = 'free') {
+  startRun(mode = 'free', opts = {}) {
     if (this.gameActive) this.game.stop();
     this.clearToasts();
     this.hardCloseModal();
+    this.activeChallenge = opts.challenge || null;
     this.pendingResult = null;
     this.runCommitted = false;
     this.runSummary = null;
@@ -606,9 +753,13 @@ export class App {
       }
     }
     const modifier = mode === 'daily' ? dailyModifierForDate() : null;
-    const seed = mode === 'daily'
+    const seed = opts.seed || (mode === 'daily'
       ? dailySeed()
-      : `${mode}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      : `${mode}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    const ghost = mode === 'daily' && !opts.challenge && this.save.data.settings.ghost !== false
+      && this.dailyGhost?.date === dateKey()
+      ? this.dailyGhost.path
+      : null;
     const trail = this.currentTrail();
     const comet = this.currentComet();
     const sky = this.currentSky();
@@ -617,6 +768,7 @@ export class App {
     this.dom.pause.hidden = true;
     this.dom.gameScreen.hidden = false;
     document.body.classList.add('game-active', 'no-scroll');
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
     this.dom.app.setAttribute('aria-hidden', 'true');
     this.backdrop.setPaused(true);
     this.previews.stop();
@@ -633,7 +785,10 @@ export class App {
         trail,
         comet,
         sky: { accent: sky.accent, accent2: sky.accent2, orb: sky.orb, bg: sky.bg, id: sky.id },
-        tutorial: mode === 'free' && !data.flags.tutorialSeen,
+        ghost,
+        challenge: this.activeChallenge,
+        // The guided first flight happens once, whatever mode is chosen.
+        tutorial: !data.flags.tutorialSeen,
       });
       if (!data.flags.tutorialSeen) {
         data.flags.tutorialSeen = true;
@@ -672,6 +827,7 @@ export class App {
     this.dom.app.removeAttribute('aria-hidden');
     this.audio.setScene('menu');
     this.backdrop.setPaused(false);
+    this.activeChallenge = null;
     this.navigate(this.screenBeforeGame && this.screenBeforeGame !== 'home' ? this.screenBeforeGame : 'home');
     this.previews.start();
   }

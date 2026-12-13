@@ -1,10 +1,23 @@
 {
   "name": "zenith",
+  "main": "worker/index.js",
   "compatibility_date": "2026-12-11",
   "assets": {
     "directory": "./",
+    "binding": "ASSETS",
     "html_handling": "auto-trailing-slash",
-    "not_found_handling": "single-page-application"
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "zenith-db",
+      "database_id": "8af1454d-a9f8-458d-93a1-317afad1a107"
+    }
+  ],
+  "observability": {
+    "enabled": true
   },
   "routes": [
     { "pattern": "zenithic.app", "custom_domain": true },

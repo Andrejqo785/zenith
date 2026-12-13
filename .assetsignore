@@ -9,6 +9,7 @@
 node_modules
 README.md
 wrangler.jsonc
+worker
 *.log
 .DS_Store
 Thumbs.db
