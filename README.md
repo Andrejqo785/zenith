@@ -81,28 +81,28 @@ Schéma obsahuje `players`, `scores`, `challenges`, `entitlements`, `checkout_se
 
 ### Stripe (voliteľné, ale pripravené)
 
-Checkout sa vytvára výhradne server-side a návrat sa overuje priamo cez Stripe API. Bez kľúča a cien sa nič neúčtuje a nič neodomyká.
+Checkout beží cez **Stripe Payment Links** a podpísaný webhook. Worker nepotrebuje dlhodobý Stripe API kľúč: dostane iba verejný odkaz na každý SKU a `STRIPE_WEBHOOK_SECRET`, ktorým overí `checkout.session.completed`. Bez týchto hodnôt sa nič neúčtuje a nič neodomyká.
 
 ```powershell
-npx wrangler secret put STRIPE_SECRET_KEY
-npx wrangler secret put STRIPE_PRICE_PRISMATIC
-npx wrangler secret put STRIPE_PRICE_HALO
-npx wrangler secret put STRIPE_PRICE_CELESTIA
-npx wrangler secret put STRIPE_PRICE_DAWNLIGHT
-npx wrangler secret put STRIPE_PRICE_CELESTIAL
+npx wrangler secret put STRIPE_WEBHOOK_SECRET
+npx wrangler secret put STRIPE_LINK_PRISMATIC
+npx wrangler secret put STRIPE_LINK_HALO
+npx wrangler secret put STRIPE_LINK_CELESTIA
+npx wrangler secret put STRIPE_LINK_DAWNLIGHT
+npx wrangler secret put STRIPE_LINK_CELESTIAL
 ```
 
-Ceny vytvor v Stripe Dashboarde ako jednorazové `price_...` ID. SKU mapa:
+V Stripe Dashboarde vytvor pre každý SKU jednorazový Payment Link s metadata `sku` a redirectom `https://zenithic.app/?checkout=success&session_id={CHECKOUT_SESSION_ID}`. Webhook endpoint musí byť `https://zenithic.app/api/stripe/webhook` a odoberať `checkout.session.completed` a `checkout.session.async_payment_succeeded`.
 
 | SKU | Env premenná |
 | --- | --- |
-| `trail:prismatic` | `STRIPE_PRICE_PRISMATIC` |
-| `comet:halo` | `STRIPE_PRICE_HALO` |
-| `sky:celestia` | `STRIPE_PRICE_CELESTIA` |
-| `bundle:dawnlight` | `STRIPE_PRICE_DAWNLIGHT` |
-| `bundle:celestial` | `STRIPE_PRICE_CELESTIAL` |
+| `trail:prismatic` | `STRIPE_LINK_PRISMATIC` |
+| `comet:halo` | `STRIPE_LINK_HALO` |
+| `sky:celestia` | `STRIPE_LINK_CELESTIA` |
+| `bundle:dawnlight` | `STRIPE_LINK_DAWNLIGHT` |
+| `bundle:celestial` | `STRIPE_LINK_CELESTIAL` |
 
-Tok: buy → `POST /api/checkout` → Stripe Checkout → návrat `?checkout=success&session_id=...` → `GET /api/checkout/verify` → overenie session a entitlement v D1 → unlock v save. Kto vráti iba podvrhnutý `?purchase=` alebo falošné `session_id`, nič nezíska.
+Tok: buy → `POST /api/checkout` vráti Payment Link s `client_reference_id` hráča → Stripe Checkout → webhook overí podpis a zapíše entitlement do D1 → návrat `?checkout=success&session_id=...` → `GET /api/checkout/verify` prečíta D1. Kto vráti iba podvrhnutý `?purchase=` alebo falošné `session_id`, nič nezíska. API-key checkout (`STRIPE_SECRET_KEY` + `STRIPE_PRICE_*`) zostáva ako voliteľný fallback pre iné nasadenia.
 
 ### Reklamy
 

@@ -19,6 +19,7 @@
      POST   /api/checkout
      GET    /api/checkout/verify
      GET    /api/checkout/sync
+     POST   /api/stripe/webhook
    ============================================================ */
 
 const SKU_PRICE_ENV = {
@@ -27,6 +28,17 @@ const SKU_PRICE_ENV = {
   'sky:celestia': 'STRIPE_PRICE_CELESTIA',
   'bundle:dawnlight': 'STRIPE_PRICE_DAWNLIGHT',
   'bundle:celestial': 'STRIPE_PRICE_CELESTIAL',
+};
+
+// Payment Links keep the Worker free of a long-lived Stripe API key.
+// checkout.session.completed is verified with STRIPE_WEBHOOK_SECRET and
+// grants the entitlement in D1. The API-key flow below remains as a fallback.
+const SKU_LINK_ENV = {
+  'trail:prismatic': 'STRIPE_LINK_PRISMATIC',
+  'comet:halo': 'STRIPE_LINK_HALO',
+  'sky:celestia': 'STRIPE_LINK_CELESTIA',
+  'bundle:dawnlight': 'STRIPE_LINK_DAWNLIGHT',
+  'bundle:celestial': 'STRIPE_LINK_CELESTIAL',
 };
 
 const TITLES = new Set([
@@ -363,8 +375,19 @@ function friendList(url, me) {
 
 const knownSku = (sku) => Object.prototype.hasOwnProperty.call(SKU_PRICE_ENV, sku);
 
+function checkoutMode(env) {
+  const hasLink = Object.values(SKU_LINK_ENV).some((name) => Boolean(env[name]));
+  if (hasLink && env.STRIPE_WEBHOOK_SECRET) return 'link';
+  const hasApiPrice = Object.values(SKU_PRICE_ENV).some((name) => Boolean(env[name]));
+  if (hasApiPrice && env.STRIPE_SECRET_KEY) return 'api';
+  return null;
+}
+
 function configuredSkus(env) {
-  return Object.keys(SKU_PRICE_ENV).filter((sku) => Boolean(env[SKU_PRICE_ENV[sku]]) && Boolean(env.STRIPE_SECRET_KEY));
+  const mode = checkoutMode(env);
+  const map = mode === 'link' ? SKU_LINK_ENV : mode === 'api' ? SKU_PRICE_ENV : null;
+  if (!map) return [];
+  return Object.keys(map).filter((sku) => Boolean(env[map[sku]]));
 }
 
 async function stripeRequest(env, path, params = null, method = 'POST') {
@@ -417,10 +440,91 @@ async function grantEntitlement(env, playerId, sku, sessionId) {
   ).bind(playerId, sku, sessionId, Date.now()).run();
 }
 
+async function grantCheckout(env, playerId, sku, sessionId, createdSeconds) {
+  const created = Number(createdSeconds) > 0 ? Number(createdSeconds) * 1000 : Date.now();
+  await env.DB.batch([
+    env.DB.prepare(
+      `INSERT INTO entitlements (player_id, sku, source, session_id, created_at)
+       VALUES (?, ?, 'stripe', ?, ?)
+       ON CONFLICT(player_id, sku) DO UPDATE SET
+         source = 'stripe', session_id = excluded.session_id`
+    ).bind(playerId, sku, sessionId, created),
+    env.DB.prepare(
+      `INSERT INTO checkout_sessions (id, player_id, sku, status, created_at, updated_at)
+       VALUES (?, ?, ?, 'granted', ?, ?)
+       ON CONFLICT(id) DO UPDATE SET
+         player_id = excluded.player_id, sku = excluded.sku,
+         status = 'granted', updated_at = excluded.updated_at`
+    ).bind(sessionId, playerId, sku, created, created),
+  ]);
+}
+
 async function markCheckoutSession(env, sessionId, status) {
   await env.DB.prepare(
     'UPDATE checkout_sessions SET status = ?, updated_at = ? WHERE id = ?'
   ).bind(status, Date.now(), sessionId).run();
+}
+
+function hexFromBuffer(buffer) {
+  return Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, '0')).join('');
+}
+
+function constantTimeEqual(a, b) {
+  if (typeof a !== 'string' || typeof b !== 'string' || a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function hmacSha256Hex(secret, message) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const signature = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return hexFromBuffer(signature);
+}
+
+async function verifyStripeSignature(payload, header, secret) {
+  if (!payload || !header || !secret) return false;
+  let timestamp = 0;
+  const signatures = [];
+  for (const part of String(header).split(',')) {
+    const index = part.indexOf('=');
+    if (index < 1) continue;
+    const key = part.slice(0, index).trim();
+    const value = part.slice(index + 1).trim();
+    if (key === 't') timestamp = Number(value);
+    if (key === 'v1' && value) signatures.push(value);
+  }
+  if (!Number.isFinite(timestamp) || !signatures.length) return false;
+  if (Math.abs(Date.now() / 1000 - timestamp) > 300) return false;
+  const expected = await hmacSha256Hex(secret, `${timestamp}.${payload}`);
+  return signatures.some((signature) => constantTimeEqual(expected, signature));
+}
+
+async function handleStripeEvent(env, event) {
+  const type = String(event?.type || '');
+  if (!['checkout.session.completed', 'checkout.session.async_payment_succeeded'].includes(type)) {
+    return json({ ok: true, ignored: type || 'unknown_event' });
+  }
+  const session = event?.data?.object || {};
+  if (!['paid', 'no_payment_required'].includes(session.payment_status)) {
+    return json({ ok: true, ignored: 'payment_not_complete' });
+  }
+  const playerId = String(session.client_reference_id || session.metadata?.player_id || '');
+  if (!/^[a-f0-9]{10}$/.test(playerId)) return json({ ok: true, ignored: 'no_player' });
+  const player = await env.DB.prepare('SELECT id FROM players WHERE id = ?').bind(playerId).first();
+  if (!player) return json({ ok: true, ignored: 'unknown_player' });
+  const sku = skuFromSession(env, session);
+  if (!sku) return json({ ok: true, ignored: 'unknown_sku' });
+  const sessionId = String(session.id || '');
+  if (!/^cs_[A-Za-z0-9_]{8,200}$/.test(sessionId)) return json({ ok: true, ignored: 'invalid_session' });
+  await grantCheckout(env, player.id, sku, sessionId, event.created);
+  return json({ ok: true, granted: [sku] });
 }
 
 /* ------------------------------------------------------------------ */
@@ -453,9 +557,26 @@ async function handleApi(request, env, url) {
       ghosts: true,
       challenges: true,
       checkout: skus.length > 0,
+      checkoutMode: checkoutMode(env) || 'off',
       skus,
       time: Date.now(),
     });
+  }
+
+  if (path === '/api/stripe/webhook' && method === 'POST') {
+    if (!env.STRIPE_WEBHOOK_SECRET) throw new HttpError(503, 'webhook_not_configured');
+    const raw = await request.text();
+    if (raw.length > 200000) throw new HttpError(413, 'payload_too_large');
+    if (!(await verifyStripeSignature(raw, request.headers.get('stripe-signature'), env.STRIPE_WEBHOOK_SECRET))) {
+      throw new HttpError(400, 'invalid_signature');
+    }
+    let event = null;
+    try {
+      event = JSON.parse(raw);
+    } catch (_) {
+      throw new HttpError(400, 'invalid_payload');
+    }
+    return handleStripeEvent(env, event);
   }
 
   /* ----- player identity ----- */
@@ -692,37 +813,80 @@ async function handleApi(request, env, url) {
     const body = await readJson(request);
     const sku = String(body.sku || '');
     if (!knownSku(sku)) throw new HttpError(400, 'unknown_sku');
-    const price = env[SKU_PRICE_ENV[sku]];
-    if (!env.STRIPE_SECRET_KEY || !price) throw new HttpError(503, 'checkout_not_configured');
-    if (configuredSkus(env).length === 0) throw new HttpError(503, 'checkout_not_configured');
+    const mode = checkoutMode(env);
 
-    const origin = new URL(request.url).origin;
-    const session = await stripeRequest(env, 'checkout/sessions', {
-      mode: 'payment',
-      'line_items[0][price]': price,
-      'line_items[0][quantity]': '1',
-      success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${origin}/?checkout=cancel#store`,
-      client_reference_id: player.id,
-      'metadata[sku]': sku,
-      'metadata[player_id]': player.id,
-      'payment_intent_data[metadata][sku]': sku,
-      'payment_intent_data[metadata][player_id]': player.id,
-      allow_promotion_codes: 'false',
-    });
-    if (!session?.url) throw new HttpError(502, 'stripe_session_failed');
-    await env.DB.prepare(
-      `INSERT INTO checkout_sessions (id, player_id, sku, status, created_at, updated_at)
-       VALUES (?, ?, ?, 'pending', ?, ?)
-       ON CONFLICT(id) DO UPDATE SET status = 'pending', updated_at = excluded.updated_at`
-    ).bind(session.id, player.id, sku, Date.now(), Date.now()).run();
-    return json({ ok: true, url: session.url, id: session.id });
+    if (mode === 'link') {
+      const rawLink = env[SKU_LINK_ENV[sku]];
+      if (!rawLink) throw new HttpError(503, 'checkout_not_configured');
+      let link = null;
+      try {
+        link = new URL(rawLink);
+      } catch (_) {
+        throw new HttpError(502, 'checkout_link_invalid');
+      }
+      if (!/^https:$/.test(link.protocol) || !/stripe\.com$/i.test(link.hostname)) {
+        throw new HttpError(502, 'checkout_link_invalid');
+      }
+      link.searchParams.set('client_reference_id', player.id);
+      return json({ ok: true, url: link.toString(), mode: 'link' });
+    }
+
+    if (mode === 'api') {
+      const price = env[SKU_PRICE_ENV[sku]];
+      if (!env.STRIPE_SECRET_KEY || !price) throw new HttpError(503, 'checkout_not_configured');
+
+      const origin = new URL(request.url).origin;
+      const session = await stripeRequest(env, 'checkout/sessions', {
+        mode: 'payment',
+        'line_items[0][price]': price,
+        'line_items[0][quantity]': '1',
+        success_url: `${origin}/?checkout=success&session_id={CHECKOUT_SESSION_ID}`,
+        cancel_url: `${origin}/?checkout=cancel#store`,
+        client_reference_id: player.id,
+        'metadata[sku]': sku,
+        'metadata[player_id]': player.id,
+        'payment_intent_data[metadata][sku]': sku,
+        'payment_intent_data[metadata][player_id]': player.id,
+        allow_promotion_codes: 'false',
+      });
+      if (!session?.url) throw new HttpError(502, 'stripe_session_failed');
+      await env.DB.prepare(
+        `INSERT INTO checkout_sessions (id, player_id, sku, status, created_at, updated_at)
+         VALUES (?, ?, ?, 'pending', ?, ?)
+         ON CONFLICT(id) DO UPDATE SET status = 'pending', updated_at = excluded.updated_at`
+      ).bind(session.id, player.id, sku, Date.now(), Date.now()).run();
+      return json({ ok: true, url: session.url, id: session.id, mode: 'api' });
+    }
+
+    throw new HttpError(503, 'checkout_not_configured');
   }
 
   if (path === '/api/checkout/verify' && method === 'GET') {
     const player = await requireAuth(request, env);
     const sessionId = url.searchParams.get('session_id') || '';
     if (!/^cs_[A-Za-z0-9_]{8,200}$/.test(sessionId)) throw new HttpError(400, 'invalid_session');
+    const mode = checkoutMode(env);
+
+    if (mode === 'link') {
+      const row = await env.DB.prepare(
+        'SELECT player_id, sku, status FROM checkout_sessions WHERE id = ?'
+      ).bind(sessionId).first();
+      if (!row) {
+        // The webhook may arrive a moment after the redirect. Never report an
+        // unverified session as complete; the client can retry shortly.
+        return json({ ok: true, pending: true, paymentStatus: 'pending' });
+      }
+      if (row.player_id !== player.id) throw new HttpError(403, 'session_not_yours');
+      const skus = await entitlementSkus(env, player.id);
+      return json({
+        ok: true,
+        granted: row.status === 'granted' && skus.includes(row.sku) ? [row.sku] : [],
+        pending: row.status !== 'granted',
+        skus,
+      });
+    }
+
+    if (mode !== 'api') throw new HttpError(503, 'checkout_not_configured');
     if (!env.STRIPE_SECRET_KEY) throw new HttpError(503, 'checkout_not_configured');
 
     const session = await stripeRequest(
@@ -745,6 +909,16 @@ async function handleApi(request, env, url) {
 
   if (path === '/api/checkout/sync' && method === 'GET') {
     const player = await requireAuth(request, env);
+    const mode = checkoutMode(env);
+    if (mode === 'link') {
+      return json({
+        ok: true,
+        granted: [],
+        pending: 0,
+        skus: await entitlementSkus(env, player.id),
+      });
+    }
+    if (mode !== 'api') throw new HttpError(503, 'checkout_not_configured');
     if (!env.STRIPE_SECRET_KEY) throw new HttpError(503, 'checkout_not_configured');
     const hour = Math.floor(Date.now() / 3600000);
     if (!(await rateLimit(env, `sync:${player.id}:${hour}`, 12, 3600))) {

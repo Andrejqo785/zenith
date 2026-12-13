@@ -1391,6 +1391,9 @@ Object.assign(actionMethods, {
       this.save.changed();
       this.syncChrome();
       this.toast('Purchases synced', `${result.granted.length} verified purchase${result.granted.length === 1 ? '' : 's'} restored.`, 'mint');
+    } else if (result.skus?.length) {
+      this.applyEntitlements(result.skus, { silent: true });
+      this.toast('Everything is in sync', 'Purchases attached to your Sky ID are already on this device.', 'mint');
     } else {
       this.toast('Everything is in sync', 'No unverified purchases were waiting on the payment server.', 'mint');
     }
